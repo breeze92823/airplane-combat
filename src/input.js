@@ -1,120 +1,195 @@
-// Keyboard + mouse. WASD/arrows move (camera-relative, consumed by player.js),
-// mouse look while pointer-locked (click grabs, Esc releases; drag where it is
-// refused or not yet granted) and wheel
-// zoom (consumed by camera.js), edge-triggered actions cleared by their consumer.
-// Touch controls (touch.js) write look/zoom/jump directly and move/sprint via
-// setTouchMove/setTouchSprint, which are merged with the keys here.
+// Mouse, keyboard and touch all end up in `inputState`; nothing else in the game knows the device.
+//   Mouse (pointer lock)  moves the aim itself.
+//   Sticks and held keys  push the aim off the nose, and let go = fly straight.
+import { CONTROLS } from './config.js'
+import { BTN, FLIGHT } from './shared/tuning.js'
+import { clamp, wrapAngle } from './shared/math.js'
+
 export const inputState = {
-  move: { x: 0, z: 0 }, // x = strafe (+ right), z = forward (+ forward)
-  look: { dx: 0, dy: 0 }, // raw pixels since the camera last read them
-  zoom: 0, // wheel notches since the camera last read them (+ = away)
-  sprint: false,
-  jump: false, // edge: cleared by player.js
+  aimYaw: 0, // rad, world space
+  aimPitch: 0,
+  throttle: 0, // -1 brake, 0, 1 boost
+  fire: false,
+  scoreboard: false,
+  touch: false, // the last thing used was a finger
 }
 
-// One wheel notch per WheelEvent.deltaMode (pixels, lines, pages), so a trackpad
-// and a mouse zoom at the same rate.
-const NOTCH_PER_DELTA = [1 / 100, 1 / 3, 1]
-
-const held = new Set()
-const keyActions = new Map() // code -> fn, for one-shot keys (mode toggle, day/night...)
-let orbiting = false // right-drag fallback where pointer lock is refused
 let canvas = null
-const touch = { x: 0, z: 0, sprint: false }
+let sensitivity = 1
+let mouseX = 0 // px since the last frame
+let mouseY = 0
+let usingStick = false
+let offYaw = 0 // smoothed stick offset, rad
+let offPitch = 0
+const held = new Set()
+const touch = { x: 0, y: 0, fire: false, boost: false, brake: false, stick: false }
+// One-shot actions wait here until a simulation step has carried them.
+const once = { missile: false, flare: false, roll: 0 }
+let noLock = false // pointer lock refused: the cursor's place on screen steers instead
+let everLocked = false // until the first lock the cursor steers too: a newcomer flies before clicking
+let cursor = null
+let mouseFire = false
+let lastTap = { code: '', at: 0 }
 
+export const setSensitivity = (v) => (sensitivity = v)
 export const isLocked = () => !!canvas && document.pointerLockElement === canvas
-// Pointer lock can reject (sandboxed frame, post-Escape cooldown); that is not a fault.
-export function requestLock() {
+export const canAim = () => isLocked() || noLock || inputState.touch
+export const press = {
+  missile: () => (once.missile = true),
+  flare: () => (once.flare = true),
+  roll: (dir) => (once.roll = dir),
+}
+export function setTouch(values) {
+  Object.assign(touch, values)
+}
+
+function requestLock() {
   if (!canvas || isLocked()) return
-  const r = canvas.requestPointerLock?.()
-  if (r instanceof Promise) r.catch(() => {})
+  try {
+    const r = canvas.requestPointerLock?.()
+    if (r instanceof Promise) r.catch(refused)
+    else if (!canvas.requestPointerLock) noLock = true
+  } catch {
+    noLock = true
+  }
+}
+// Browsers refuse a lock for about a second after Escape. Any other refusal means this frame does
+// not allow it, so the cursor steers from then on (each click still asks again).
+let unlockedAt = -1e9
+function refused() {
+  if (performance.now() - unlockedAt > 2000) noLock = true
 }
 
-// Registers a one-shot key (fires on keydown, never on auto-repeat).
-export function onKey(code, fn) {
-  keyActions.set(code, fn)
+export function resetAim(yaw, pitch = 0) {
+  inputState.aimYaw = yaw
+  inputState.aimPitch = pitch
+  offYaw = offPitch = 0
 }
 
-function recomputeMove() {
-  let x = 0
-  let z = 0
-  if (held.has('KeyW') || held.has('ArrowUp')) z += 1
-  if (held.has('KeyS') || held.has('ArrowDown')) z -= 1
-  if (held.has('KeyD') || held.has('ArrowRight')) x += 1
-  if (held.has('KeyA') || held.has('ArrowLeft')) x -= 1
-  inputState.move.x = Math.max(-1, Math.min(1, x + touch.x))
-  inputState.move.z = Math.max(-1, Math.min(1, z + touch.z))
-  inputState.sprint = held.has('ShiftLeft') || held.has('ShiftRight') || touch.sprint
+const curve = (v) => {
+  const a = Math.abs(v)
+  if (a < CONTROLS.deadZone) return 0
+  return Math.sign(v) * Math.pow((a - CONTROLS.deadZone) / (1 - CONTROLS.deadZone), CONTROLS.stickCurve)
 }
 
-// Joystick vector, each axis -1..1 (analog: a half tilt walks at half speed).
-export function setTouchMove(x, z) {
-  touch.x = x
-  touch.z = z
-  recomputeMove()
+// Once per frame. nose: the local jet's { yaw, pitch }.
+export function updateInput(dt, nose) {
+  const key = (a, b) => (held.has(a) || held.has(b) ? 1 : 0)
+  let x = (key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft')) * CONTROLS.keySteer
+  let y = (key('ArrowUp') - key('ArrowDown')) * CONTROLS.keySteer
+  if (touch.stick) {
+    x = curve(touch.x)
+    y = curve(touch.y)
+  } else if ((noLock || !everLocked) && cursor && !inputState.touch) {
+    x += curve(clamp(cursor.x, -1, 1))
+    y += curve(clamp(cursor.y, -1, 1))
+  }
+  const steering = x !== 0 || y !== 0
+  const moved = mouseX !== 0 || mouseY !== 0
+
+  if (moved && isLocked()) {
+    usingStick = false
+    const k = CONTROLS.mouse * sensitivity
+    inputState.aimYaw -= mouseX * k
+    inputState.aimPitch -= mouseY * k
+  } else if (steering || touch.stick) usingStick = true
+  mouseX = mouseY = 0
+
+  if (usingStick || inputState.touch) {
+    const ease = 1 - Math.exp(-CONTROLS.stickEase * dt)
+    offYaw += (-x * CONTROLS.stickLead - offYaw) * ease
+    offPitch += (y * CONTROLS.stickLead - offPitch) * ease
+    inputState.aimYaw = nose.yaw + offYaw / Math.max(0.3, Math.cos(nose.pitch))
+    inputState.aimPitch = nose.pitch + offPitch
+  } else {
+    offYaw = offPitch = 0
+    // The aim may only run so far ahead of the nose.
+    const lead = CONTROLS.mouseLead
+    inputState.aimYaw = nose.yaw + clamp(wrapAngle(inputState.aimYaw - nose.yaw), -lead / Math.max(0.3, Math.cos(nose.pitch)), lead / Math.max(0.3, Math.cos(nose.pitch)))
+    inputState.aimPitch = nose.pitch + clamp(inputState.aimPitch - nose.pitch, -lead, lead)
+  }
+  inputState.aimYaw = wrapAngle(inputState.aimYaw)
+  inputState.aimPitch = clamp(inputState.aimPitch, -FLIGHT.maxPitch, FLIGHT.maxPitch)
+
+  const boost = key('ShiftLeft', 'ShiftRight') || key('KeyW') || touch.boost
+  const brake = key('KeyS') || touch.brake
+  inputState.throttle = boost ? 1 : brake ? -1 : 0
+  inputState.fire = mouseFire || touch.fire
 }
 
-export function setTouchSprint(on) {
-  touch.sprint = on
-  recomputeMove()
+// The input message for one simulation step. autoFire: touch players shoot when on target.
+export function stepInput(autoFire, view) {
+  let buttons = 0
+  if (inputState.fire || autoFire) buttons |= BTN.FIRE
+  if (once.missile) buttons |= BTN.MISSILE
+  if (once.flare) buttons |= BTN.FLARE
+  const roll = once.roll
+  once.missile = once.flare = false
+  once.roll = 0
+  return { seq: 0, aimYaw: inputState.aimYaw, aimPitch: inputState.aimPitch, throttle: inputState.throttle, roll, buttons, view }
 }
 
-export function install(showMenu, canvasEl) {
+export function install(canvasEl, { showMenu }) {
   canvas = canvasEl
-  document.addEventListener('pointerlockchange', () => {
-    if (isLocked()) orbiting = false
-  })
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement) return
-    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
+    if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
-    if (e.code === 'Escape') {
-      showMenu()
-      return
-    }
+    if (e.code === 'Escape') return showMenu() // while the mouse is locked, Esc only frees it
     held.add(e.code)
-    if (e.code === 'Space') inputState.jump = true
-    keyActions.get(e.code)?.()
-    recomputeMove()
+    inputState.touch = false
+    if (e.code === 'KeyE') press.missile()
+    else if (e.code === 'KeyF' || e.code === 'Space') press.flare()
+    else if (e.code === 'Tab') inputState.scoreboard = true
+    else if (e.code === 'KeyA' || e.code === 'KeyD') {
+      if (lastTap.code === e.code && e.timeStamp - lastTap.at < CONTROLS.doubleTap) {
+        press.roll(e.code === 'KeyD' ? 1 : -1)
+        lastTap.code = ''
+      } else lastTap = { code: e.code, at: e.timeStamp }
+    }
   })
   window.addEventListener('keyup', (e) => {
     held.delete(e.code)
-    recomputeMove()
+    if (e.code === 'Tab') inputState.scoreboard = false
   })
   window.addEventListener('pointerdown', (e) => {
-    const onWorld = e.target === canvas
-    if (e.button === 2 && !isLocked()) orbiting = true
-    if (e.button === 0 && onWorld && e.pointerType === 'mouse') {
-      // A click on the world takes the cursor (Esc gives it back; never on touch: there is no
-      // cursor), also mid-race, where the click is a boost tap too. Until the lock lands (or where
-      // it is refused) the drag turns the camera instead.
-      requestLock()
-      if (!isLocked()) orbiting = true
-    }
+    if (e.pointerType !== 'mouse') return
+    inputState.touch = false
+    if (e.target !== canvas) return
+    if (!isLocked()) requestLock()
+    if (!canAim()) return // the first click only takes the mouse
+    if (e.button === 0) mouseFire = true
+    if (e.button === 2) press.missile()
   })
   window.addEventListener('pointerup', (e) => {
-    if (e.button === 0 || e.button === 2) orbiting = false
+    if (e.pointerType === 'mouse' && e.button === 0) mouseFire = false
   })
   window.addEventListener('pointermove', (e) => {
-    if (!orbiting && !isLocked()) return
-    inputState.look.dx += e.movementX || 0
-    inputState.look.dy += e.movementY || 0
+    if (e.pointerType !== 'mouse') return
+    if (isLocked()) {
+      mouseX += e.movementX || 0
+      mouseY += e.movementY || 0
+    } else {
+      cursor ||= { x: 0, y: 0 }
+      const r = Math.min(innerWidth, innerHeight) * 0.4
+      cursor.x = (e.clientX - innerWidth / 2) / r
+      cursor.y = -(e.clientY - innerHeight / 2) / r
+    }
   })
-  // Only the game world zooms: a wheel over a HUD panel must not also move the camera.
-  window.addEventListener(
-    'wheel',
-    (e) => {
-      if (e.target !== canvas) return
-      e.preventDefault()
-      inputState.zoom += e.deltaY * (NOTCH_PER_DELTA[e.deltaMode] ?? NOTCH_PER_DELTA[0])
-    },
-    { passive: false },
-  )
+  document.addEventListener('pointerlockchange', () => {
+    mouseX = mouseY = 0
+    if (isLocked()) {
+      noLock = false
+      everLocked = true
+    } else {
+      mouseFire = false
+      unlockedAt = performance.now()
+    }
+  })
   window.addEventListener('contextmenu', (e) => e.preventDefault())
   window.addEventListener('blur', () => {
     held.clear()
-    orbiting = false
-    inputState.jump = false
-    recomputeMove()
+    mouseFire = false
+    inputState.scoreboard = false
   })
 }

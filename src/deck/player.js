@@ -1,4 +1,4 @@
-import { inputState } from './input.js'
+import { inputState } from '../input.js'
 import { getYaw, syncYawToPlayer } from './camera.js'
 import { isFirstPerson } from './modes.js'
 import { RAPIER, alpha, onTick, world } from './physics.js'

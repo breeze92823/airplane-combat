@@ -1,4 +1,4 @@
-import { inputState } from './input.js'
+import { inputState } from '../input.js'
 import { player } from './player.js'
 import { segmentClear } from './physics.js'
 import { isFirstPerson, onModeChanged, setMode } from './modes.js'

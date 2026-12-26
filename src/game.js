@@ -1,0 +1,474 @@
+// One session: turns inputs into flight steps, server messages into jets, and both into a frame.
+import { DynamicDrawUsage, InstancedMesh, Object3D, Vector3 } from 'three'
+import { inputState, press, resetAim, stepInput, updateInput } from './input.js'
+import { createFlightCamera } from './flightCamera.js'
+import { Predictor } from './net/predict.js'
+import { TickClock, Track } from './net/interp.js'
+import { JetView, missileGeometry, missileMaterial } from './render/jet.js'
+import { play, updateAudio } from './audio.js'
+import { gunDirection, pickAssist } from './shared/combat.js'
+import { isBoosting } from './shared/flight.js'
+import { clamp, forward, lerp } from './shared/math.js'
+import { ARENA, ASSIST, GUN, SCORE, STEP } from './shared/tuning.js'
+
+const FLAG = { ALIVE: 1, FIRING: 2, BOOSTING: 4, PROTECTED: 8, BRAKING: 16 } // server schema/SkyState.ts
+const TIP = new Vector3()
+const TRAIL_COLOR = [1, 1, 1]
+const MAX_MISSILES = 32
+const STREAK_NAMES = { 3: 'On fire!', 5: 'Unstoppable!', 8: 'Sky legend!', 12: 'GODLIKE!' }
+
+export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net, preset, loadPilot }) {
+  const predictor = new Predictor()
+  const clock = new TickClock()
+  const cam = createFlightCamera(camera, map)
+  const pilots = new Map() // id -> what we know and draw of one pilot
+  const missiles = new Map()
+  const missileMesh = new InstancedMesh(missileGeometry, missileMaterial, MAX_MISSILES)
+  missileMesh.instanceMatrix.setUsage(DynamicDrawUsage)
+  missileMesh.frustumCulled = false
+  missileMesh.count = 0
+  scene.add(missileMesh)
+  const dummy = new Object3D()
+  dummy.rotation.order = 'YXZ'
+
+  const pose = { x: 0, y: 400, z: 1500, yaw: 0, pitch: 0, roll: 0, bank: 0, speed: 120 } // own jet, as drawn
+  const gun = { x: 0, y: 0, z: 0 }
+  const nose = { x: 0, y: 0, z: 0 }
+  let me = null // the last `me` message
+  let life = -1
+  let alive = false
+  let owed = 0 // s of flight still to simulate
+  let time = 0
+  let onTarget = null
+  let hurtGlow = 0
+  let cloudGlow = 0
+  let slow = 0 // s of slow motion left (effects only)
+  let fight = 0 // s the combat music still plays
+  let lockBeep = 0
+  let warnBeep = 0
+  let whooshWait = 0
+  let smokeWait = 0
+  let volcanoWait = 0
+  let wasBoosting = false
+  let wasHot = 0
+  let boardOpen = false
+  let boardShown = false
+  let boardWait = 0
+  let hinted = false
+  let ownAvatar = null
+  loadPilot((group) => {
+    ownAvatar = group
+    pilots.get(net.id)?.view.setAvatar(group)
+  })
+
+  const own = (id) => id === net.id
+  const nameOf = (id) => pilots.get(id)?.name ?? 'someone'
+
+  function dropPilot(id, p) {
+    scene.remove(p.view.root)
+    if (own(id)) p.view.setAvatar(null)
+    for (const t of p.trails) fx.trails.give(t)
+    pilots.delete(id)
+  }
+
+  // --- From the server -------------------------------------------------------------------
+  function onPatch(state) {
+    const now = performance.now()
+    clock.onPatch(state.tick, now)
+    for (const [id, s] of state.pilots) {
+      let p = pilots.get(id)
+      if (!p) {
+        p = {
+          id, name: s.name, bot: s.bot, track: new Track(), view: new JetView(s.paint, own(id)), pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0 },
+          life: -1, flags: 0, hp: 0, score: 0, kills: 0, deaths: 0, streak: 0, gone: false, shown: false, dist: 0, shotWait: 0,
+          trails: [fx.trails.take(TRAIL_COLOR, 0.55), fx.trails.take(TRAIL_COLOR, 0.55)], seen: false, seenWait: Math.random() * 0.3,
+        }
+        if (own(id)) p.view.setAvatar(ownAvatar)
+        p.view.root.visible = false
+        scene.add(p.view.root)
+        pilots.set(id, p)
+      }
+      if (p.life !== s.life) {
+        p.life = s.life
+        p.gone = false
+        p.track.clear()
+        for (const t of p.trails) if (t) t.count = 0
+      }
+      p.flags = s.flags
+      p.hp = s.hp
+      p.score = s.score
+      p.kills = s.kills
+      p.deaths = s.deaths
+      p.streak = s.streak
+      if (s.flags & FLAG.ALIVE) p.track.push(state.tick, s)
+    }
+    for (const [id, p] of pilots) if (!state.pilots.has(id)) dropPilot(id, p)
+
+    for (const [id, s] of state.missiles) {
+      let o = missiles.get(id)
+      if (!o) {
+        o = { track: new Track(), pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0 }, owner: s.owner, target: '', shown: false, smoke: 0, dist: 0 }
+        missiles.set(id, o)
+      }
+      o.target = s.target
+      o.track.push(state.tick, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, speed: 290 })
+    }
+    for (const id of missiles.keys()) if (!state.missiles.has(id)) missiles.delete(id)
+  }
+
+  function onMe(m) {
+    const fresh = m.life !== life
+    me = m
+    if (fresh || m.alive) predictor.reconcile(m.s, m.ack, fresh)
+    if (fresh) {
+      life = m.life
+      owed = 0
+      resetAim(predictor.state.yaw)
+      cam.snap()
+      hud.hideDown()
+      play.spawn()
+      if (!hinted) {
+        hinted = true
+        hud.hint(inputState.touch ? 'Left thumb steers. Point at a jet and the guns fire by themselves' : 'Mouse steers, left button fires, right button launches a missile. Click to lock the mouse', 12)
+      }
+    }
+    alive = m.alive
+  }
+
+  function onEvent(type, d) {
+    if (type === 'hit') {
+      hud.hitMark()
+      play.hit()
+      fight = 5
+      const p = pilots.get(d.id)
+      if (p) fx.spark(p.pose.x, p.pose.y, p.pose.z)
+    } else if (type === 'hurt') {
+      play.hurt()
+      fight = 6
+      hurtGlow = Math.min(1, hurtGlow + (d.weapon === 'missile' ? 0.9 : 0.35))
+      cam.shake(d.weapon === 'missile' ? 1.2 : 0.4)
+    } else if (type === 'boom') {
+      fx.explosion(d.x, d.y, d.z, 0.55)
+      play.explosion(d.x, d.y, d.z, 0.7)
+    } else if (type === 'flare') {
+      const p = pilots.get(d.id)
+      if (!p) return
+      const at = own(d.id) ? pose : p.pose
+      forward(at.yaw, at.pitch, nose)
+      fx.flares(at, nose.x, nose.y, nose.z)
+      if (own(d.id)) play.flare()
+    } else if (type === 'bonus') {
+      play.bonus()
+      if (d.kind === 'close') {
+        play.whoosh()
+        hud.banner('Close call!', `+${d.points}`)
+      } else hud.banner(d.name, `Stunt route  +${d.points}`)
+    } else if (type === 'down') onDown(d)
+  }
+
+  function onDown(d) {
+    const victim = pilots.get(d.id)
+    const at = own(d.id) ? pose : (victim?.shown && victim.pose) || d
+    fx.explosion(at.x, at.y, at.z, 1.25)
+    play.explosion(at.x, at.y, at.z, 1.3)
+    if (victim) victim.gone = true
+    const mine = own(d.by) || own(d.id)
+    if (d.by) hud.feed(`${nameOf(d.by)} ${d.weapon === 'missile' ? '▲' : d.weapon === 'crash' ? '↯' : '▸'} ${nameOf(d.id)}`, mine)
+    else hud.feed(`${nameOf(d.id)} crashed`, mine)
+    if (d.streak >= 5 && !own(d.by)) hud.feed(`★ Bounty on ${nameOf(d.by)}: ${d.streak} in a row`, false)
+    if (own(d.by)) {
+      play.takedown()
+      hud.killMark()
+      slow = 0.08
+      const extra = [d.payback && 'Payback', d.bounty && 'Bounty collected', STREAK_NAMES[d.streak]].filter(Boolean)
+      hud.banner(extra.length ? extra.join('  ·  ') : 'Takedown!', `${nameOf(d.id)}  +${d.points}`)
+      if (d.streak) play.streak(d.streak)
+    } else if (d.assists.includes(net.id)) {
+      play.bonus()
+      hud.banner('Assist', `${nameOf(d.id)}  +${SCORE.assist}`)
+    }
+    if (own(d.id)) {
+      alive = false
+      cam.shake(1.6)
+      const how = { guns: 'with guns', missile: 'with a missile', crash: 'You hit the scenery' }[d.weapon]
+      const bot = pilots.get(d.by)?.bot ? ' (bot)' : ''
+      if (!d.by) hud.showDown('You crashed', 'Pull up a little earlier next time')
+      else hud.showDown(`${nameOf(d.by)}${bot} got you`, d.weapon === 'crash' ? `${how} while under fire` : how)
+    }
+  }
+
+  // --- Simulation steps ----------------------------------------------------------------------
+  function fly(view) {
+    const input = stepInput(inputState.touch && !!onTarget, view)
+    const s = predictor.state
+    if (input.buttons & 2 && !(me.lockT >= 0.999 && me.missiles > 0)) play.denied()
+    else if (input.buttons & 2) play.missile()
+    const wasRolling = s.rollT > 0
+    const shot = predictor.step(input)
+    net.send(input)
+    if (shot) {
+      fight = Math.max(fight, 3)
+      play.gun()
+      // Tracers leave at once; whether they hit is the server's answer.
+      gunDirection(s, input.aimYaw, input.aimPitch, gun)
+      const t = onTarget
+      if (t) {
+        const len = Math.hypot(t.x - s.x, t.y - s.y, t.z - s.z)
+        gun.x = (t.x - s.x) / len
+        gun.y = (t.y - s.y) / len
+        gun.z = (t.z - s.z) / len
+      }
+      const spread = () => (Math.random() - 0.5) * 0.034
+      const x = gun.x + spread(), y = gun.y + spread(), z = gun.z + spread()
+      const len = Math.hypot(x, y, z)
+      fx.shoot(pose.x + gun.x * 12, pose.y + gun.y * 12 - 1.6, pose.z + gun.z * 12, x / len, y / len, z / len)
+    }
+    if (!wasRolling && s.rollT > 0) play.roll()
+    const boosting = isBoosting(s, input)
+    if (boosting && !wasBoosting) play.boost()
+    wasBoosting = boosting
+    if (s.hot && !wasHot) play.overheat()
+    wasHot = s.hot
+  }
+
+  // --- One frame -----------------------------------------------------------------------------------
+  const targets = [] // enemies in sight, reused every frame
+  const incoming = []
+  const frame = { targets, incoming, nose: { x: 0, y: 0, z: 0 }, aim: { x: 0, y: 0, z: 0 } }
+
+  function drawPilot(p, dt, fxDt, renderTick) {
+    const mine = own(p.id)
+    const flying = mine ? alive : !!(p.flags & FLAG.ALIVE) && !p.gone && p.track.sample(renderTick, p.pose)
+    p.shown = !!flying
+    p.view.root.visible = p.shown
+    if (!flying) {
+      for (const t of p.trails) if (t) t.alpha = Math.max(0, t.alpha - fxDt * 2)
+      return
+    }
+    const o = mine ? pose : p.pose
+    p.dist = Math.hypot(o.x - camera.position.x, o.y - camera.position.y, o.z - camera.position.z)
+    const boosting = mine ? wasBoosting : !!(p.flags & FLAG.BOOSTING)
+    p.view.update(o, dt, time, {
+      boosting,
+      braking: mine ? inputState.throttle < 0 : !!(p.flags & FLAG.BRAKING),
+      protect: mine ? me.protect > 0 : !!(p.flags & FLAG.PROTECTED),
+      distance: p.dist,
+      lod: mine ? 1e9 : preset().lod,
+    })
+    p.view.root.updateMatrixWorld()
+    const load = clamp(Math.abs(mine ? o.bank : o.roll) * 0.6, 0, 0.5)
+    p.trails.forEach((t, i) => {
+      if (!t) return
+      TIP.set(i ? 8.2 : -8.2, 0, 5).applyMatrix4(p.view.root.matrixWorld)
+      fx.trails.feed(t, TIP.x, TIP.y, TIP.z, boosting ? 0.85 : 0.22 + load, fxDt)
+    })
+    if (p.dist > 1600) return
+    if (o.y < 20 && map.heightAt(o.x, o.z) < 0 && smokeWait <= 0) {
+      forward(o.yaw, 0, nose)
+      fx.spray(o.x - nose.x * 6, o.z - nose.z * 6, nose.x * o.speed, nose.z * o.speed)
+    }
+    if (p.hp < 45 && smokeWait <= 0) {
+      forward(o.yaw, o.pitch, nose)
+      fx.smoke(o.x - nose.x * 9, o.y - nose.y * 9 + 0.6, o.z - nose.z * 9, true)
+    }
+    if (!mine && p.flags & FLAG.FIRING) {
+      p.shotWait -= dt
+      if (p.shotWait <= 0) {
+        p.shotWait = 0.1
+        forward(o.yaw + (Math.random() - 0.5) * 0.04, o.pitch + (Math.random() - 0.5) * 0.04, nose)
+        fx.shoot(o.x + nose.x * 11, o.y + nose.y * 11 - 1.4, o.z + nose.z * 11, nose.x, nose.y, nose.z)
+        play.gunAt(o.x, o.y, o.z)
+      }
+    }
+  }
+
+  function drawMissiles(fxDt, renderTick) {
+    let n = 0
+    incoming.length = 0
+    for (const o of missiles.values()) {
+      if (!o.track.sample(renderTick, o.pose)) continue
+      const p = o.pose
+      if (!o.shown) {
+        o.shown = true
+        if (!own(o.owner)) play.missileAt(p.x, p.y, p.z)
+      }
+      o.smoke -= fxDt
+      if (o.smoke <= 0) {
+        o.smoke = 0.028
+        fx.smoke(p.x, p.y, p.z, false)
+      }
+      o.dist = Math.hypot(p.x - pose.x, p.y - pose.y, p.z - pose.z)
+      if (alive && own(o.target)) incoming.push(Object.assign(o.mark ||= {}, { x: p.x, y: p.y, z: p.z, dist: o.dist }))
+      if (n >= MAX_MISSILES) continue
+      dummy.position.set(p.x, p.y, p.z)
+      dummy.rotation.set(p.pitch, p.yaw, 0)
+      dummy.updateMatrix()
+      missileMesh.setMatrixAt(n++, dummy.matrix)
+    }
+    missileMesh.count = n
+    missileMesh.visible = n > 0
+    missileMesh.instanceMatrix.needsUpdate = true
+  }
+
+  function update(dt) {
+    time += dt
+    const now = performance.now()
+    const renderTick = clock.renderTick(now)
+    const live = alive && me && net.live
+
+    updateInput(dt, predictor.state)
+    if (live) {
+      owed = Math.min(owed + dt, STEP * 8) // a long stall is dropped: the server flew meanwhile
+      while (owed >= STEP) {
+        owed -= STEP
+        fly(renderTick)
+      }
+    }
+    if (alive) predictor.draw(owed / STEP, dt, pose)
+
+    slow = Math.max(0, slow - dt)
+    const fxDt = slow > 0 ? dt * 0.2 : dt
+    smokeWait = smokeWait <= 0 ? 0.045 : smokeWait - fxDt
+    volcanoWait -= fxDt
+    if (mapView.vent && volcanoWait <= 0) {
+      volcanoWait = 0.3
+      fx.volcano(mapView.vent)
+    }
+    for (const p of pilots.values()) drawPilot(p, dt, fxDt, renderTick)
+    drawMissiles(fxDt, renderTick)
+
+    // Who can be shot, and who the assist would pick: the same rule as the server's.
+    const s = predictor.state
+    targets.length = 0
+    whooshWait -= dt
+    let closest = 1e9
+    for (const p of pilots.values()) {
+      if (own(p.id) || !p.shown) continue
+      const t = (p.mark ||= { p })
+      t.x = p.pose.x
+      t.y = p.pose.y
+      t.z = p.pose.z
+      t.dist = Math.hypot(t.x - pose.x, t.y - pose.y, t.z - pose.z)
+      t.name = p.name
+      t.bot = p.bot
+      t.hp = p.hp
+      t.streak = p.streak
+      t.nemesis = me?.nemesis === p.id
+      t.lock = me?.lock === p.id ? Math.max(0.02, me.lockT) : 0
+      p.seenWait -= dt
+      if (p.seenWait <= 0) {
+        // Behind a mountain: no marker. Checked a few times a second.
+        p.seenWait = 0.25
+        p.seen = t.dist < 2600 && map.clear(camera.position, t)
+      }
+      t.seen = p.seen
+      t.safe = !!(p.flags & FLAG.PROTECTED)
+      closest = Math.min(closest, t.dist)
+      if (alive && t.dist < 55 && whooshWait <= 0 && Math.cos(p.pose.yaw - pose.yaw) < 0.6) {
+        whooshWait = 1.2
+        play.whoosh()
+        cam.shake(0.5)
+      }
+      targets.push(t)
+    }
+    onTarget = null
+    if (alive) {
+      gunDirection(s, inputState.aimYaw, inputState.aimPitch, gun)
+      const t = pickAssist(pose, gun, targets, inputState.touch ? ASSIST.touch : ASSIST.desktop, GUN.range * 0.96)
+      if (t && t.seen && !t.safe) onTarget = t
+      forward(pose.yaw, pose.pitch, nose)
+      for (const k of ['x', 'y', 'z']) {
+        frame.nose[k] = pose[k] + nose[k] * 500
+        frame.aim[k] = pose[k] + gun[k] * 500
+      }
+      cam.update(dt, pose, inputState)
+    } else if (me) {
+      // Watch the wreck from where the camera was.
+      camera.position.y += dt * 9
+      camera.lookAt(pose.x, pose.y, pose.z)
+      camera.updateMatrixWorld()
+    } else {
+      // Still connecting: circle the island.
+      camera.position.set(Math.cos(time * 0.04) * 1500, 420, Math.sin(time * 0.04) * 1500)
+      camera.lookAt(0, 180, 0)
+      camera.updateMatrixWorld()
+    }
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert()
+
+    sounds(dt)
+    fight = Math.max(0, fight - dt)
+    updateAudio(camera, alive ? { speed: s.speed, boosting: wasBoosting } : null, fight > 0 || (me?.warn && alive) ? 1 : closest < 500 && alive ? 0.45 : 0)
+    fx.update(fxDt, camera)
+    mapView.update(time)
+
+    hurtGlow = Math.max(0, hurtGlow - dt * 1.8)
+    cloudGlow = lerp(cloudGlow, map.inCloud(camera.position) ? 0.55 : 0, 1 - Math.exp(-6 * dt))
+    drawHud(dt)
+  }
+
+  function sounds(dt) {
+    if (!alive || !me) return
+    lockBeep -= dt
+    if (me.lock && lockBeep <= 0) {
+      lockBeep = me.lockT >= 1 ? 0.13 : lerp(0.36, 0.12, me.lockT)
+      play.lock(me.lockT)
+    }
+    warnBeep -= dt
+    if (me.warn && warnBeep <= 0) {
+      warnBeep = me.warn === 2 ? 0.24 : 0.6
+      play.warning(me.warn === 2)
+    }
+  }
+
+  function drawHud(dt) {
+    const s = predictor.state
+    const mine = pilots.get(net.id)
+    let rank = 0
+    if (mine) {
+      rank = 1
+      for (const p of pilots.values()) if (p.score > mine.score) rank++
+    }
+    const range = Math.hypot(pose.x, pose.z)
+    frame.time = time
+    frame.alive = alive && !!me
+    frame.onTarget = !!onTarget
+    frame.heat = s.heat
+    frame.hot = !!s.hot
+    frame.boost = s.boost
+    frame.boostLock = !!s.boostLock
+    frame.score = mine?.score ?? 0
+    frame.rank = rank
+    frame.pilots = pilots.size
+    frame.hp = me?.hp ?? 0
+    frame.protect = me?.protect ?? 0
+    frame.missiles = me?.missiles ?? 0
+    frame.lock = me?.lock ? me.lockT : 0
+    frame.flare = me?.flare ?? 0
+    frame.respawn = me?.respawn ?? 0
+    frame.hurt = hurtGlow
+    frame.cloud = cloudGlow
+    frame.warning = !frame.alive ? '' : incoming.length ? (me.flare > 0 ? 'Missile! Turn hard' : 'Missile! Drop flares') : s.auto ? 'Autopilot: turning back' : range > ARENA.warn ? 'Leaving the arena' : me.warn === 1 ? 'Someone is locking on' : ''
+    hud.draw(camera, frame, dt)
+    touchUi.update({ missiles: frame.missiles, locked: frame.lock >= 0.999 && frame.missiles > 0, flare: frame.flare, incoming: incoming.length > 0 })
+
+    // The scoreboard refreshes a few times a second while it is open.
+    const want = boardOpen || inputState.scoreboard
+    boardWait -= dt
+    if (want && (!boardShown || boardWait <= 0)) {
+      boardWait = 0.4
+      hud.board([...pilots.values()].sort((a, b) => b.score - a.score || a.deaths - b.deaths).map((p) => ({ name: p.name, bot: p.bot, me: own(p.id), score: p.score, kills: p.kills, deaths: p.deaths })))
+    } else if (!want && boardShown) hud.board(null)
+    boardShown = want
+  }
+
+  return {
+    update,
+    on: { patch: onPatch, me: onMe, event: onEvent },
+    toggleBoard: () => (boardOpen = !boardOpen),
+    get playing() {
+      return !!me
+    },
+    // Read by the dev console and the browser checks.
+    debug: { predictor, pilots, missiles, pose, press, get me() { return me }, get onTarget() { return onTarget } },
+  }
+}

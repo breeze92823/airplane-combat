@@ -4,7 +4,7 @@
 // cycle at two depths, its phase advancing with distance travelled so the feet
 // stay planted at any speed. Writes only to bones and the avatar root's
 // rotation / position.y (the player group owns world placement).
-import { ANIM } from '../config.js'
+import { ANIM } from '../deck/config.js'
 import { PlayerRig, PoseBuffer } from './rig.js'
 
 const TAU = Math.PI * 2

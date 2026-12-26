@@ -5,16 +5,11 @@
   inset: 0;
   z-index: 10;
   pointer-events: none;
-  font-family: 'Fredoka', system-ui, sans-serif;
   --pad: clamp(12px, 3vmin, 24px);
-  --safe-l: env(safe-area-inset-left, 0px);
-  --safe-r: env(safe-area-inset-right, 0px);
-  --safe-t: env(safe-area-inset-top, 0px);
-  --safe-b: env(safe-area-inset-bottom, 0px);
+  --big: clamp(74px, 21vmin, 100px);
+  --small: clamp(50px, 14.5vmin, 68px);
 }
-.touch-ui .touch-root {
-  display: block;
-}
+.touch-ui .touch-root { display: block; }
 .touch-root * {
   touch-action: none;
   user-select: none;
@@ -22,130 +17,84 @@
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
+.touch-zone { position: absolute; top: 0; bottom: 0; pointer-events: auto; }
+.touch-zone.left { left: 0; width: 45%; }
+.touch-zone.right { right: 0; width: 55%; }
 
-/* --- Zones: the left part moves, the rest looks ------------------------------ */
-.touch-zone {
+.stick-base {
+  --size: clamp(104px, 29vmin, 150px);
   position: absolute;
-  top: 0;
-  bottom: 0;
-  pointer-events: auto;
-}
-.touch-left {
-  left: 0;
-  width: 45%;
-}
-.touch-right {
-  right: 0;
-  width: 55%;
-}
-
-/* --- Floating joystick -------------------------------------------------------- */
-.joy-base {
-  --size: clamp(104px, 28vmin, 150px);
-  position: absolute;
-  /* Resting spot (a hint); while held it is moved under the thumb. */
-  left: calc(var(--safe-l) + var(--pad) + var(--size) / 2 + 8px);
-  top: calc(100% - var(--safe-b) - var(--pad) - var(--size) / 2 - 8px);
+  left: calc(env(safe-area-inset-left, 0px) + var(--pad) + var(--size) / 2 + 4px);
+  top: calc(100% - env(safe-area-inset-bottom, 0px) - var(--pad) - var(--size) / 2 - 4px);
   width: var(--size);
   height: var(--size);
   margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  opacity: 0.55;
-  transition: opacity 0.15s;
+  background: rgba(255, 255, 255, 0.14);
+  border: 3px solid rgba(255, 255, 255, 0.45);
+  box-sizing: border-box;
+  opacity: 0.6;
 }
-.joy-base.active {
-  opacity: 1;
-}
-.joy-knob {
+.stick-base.active { opacity: 1; }
+.stick-knob {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 44%;
-  height: 44%;
-  margin: -22% 0 0 -22%;
+  inset: 28%;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.75);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 3px 0 rgba(20, 50, 100, 0.3);
 }
 
-/* --- Buttons -------------------------------------------------------------------- */
-.touch-btn {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 2px solid rgba(255, 255, 255, 0.45);
-  border-radius: 50%;
-  background: rgba(11, 42, 85, 0.45);
-  color: #fff;
-  font-family: inherit;
-  font-weight: 600;
-  font-size: clamp(12px, 3.2vmin, 16px);
-  line-height: 1;
-  letter-spacing: 0.04em;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+/* Right thumb: fire in the corner, the rest in an arc around it. */
+.touch-cluster {
+  position: absolute;
+  right: calc(env(safe-area-inset-right, 0px) + var(--pad));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--pad));
+  width: calc(var(--big) + var(--small) * 2 + 16px);
+  height: calc(var(--big) + var(--small) + 10px);
 }
-.touch-btn:active,
-.touch-btn.on {
-  background: rgba(255, 196, 64, 0.75);
-  border-color: #fff;
+.touch-btn {
+  position: absolute;
+  pointer-events: auto;
+  width: var(--small);
+  height: var(--small);
+  padding: 0;
+  border: 3px solid rgba(255, 255, 255, 0.65);
+  border-radius: 50%;
+  background: rgba(16, 52, 110, 0.5);
+  color: #fff;
 }
 .touch-btn svg {
-  width: 55%;
-  height: 55%;
+  width: 100%;
+  height: 100%;
+  padding: 20%;
+  box-sizing: border-box;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.2;
+  stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-
-.touch-top {
+.touch-btn i {
   position: absolute;
-  top: calc(var(--safe-t) + var(--pad));
-  right: calc(var(--safe-r) + var(--pad));
-  display: flex;
-  gap: 10px;
+  right: -4px;
+  top: -6px;
+  min-width: 20px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: #fff;
+  color: #14376b;
+  font: 700 14px/20px 'Fredoka', system-ui, sans-serif;
 }
-.touch-btn.small {
-  width: 44px;
-  height: 44px;
-}
-
-/* Thumb arc in the bottom-right corner: jump biggest and closest to the thumb. */
-.touch-cluster {
-  --jump: clamp(72px, 20vmin, 100px);
-  --side: clamp(52px, 14vmin, 70px);
-  position: absolute;
-  right: calc(var(--safe-r) + var(--pad));
-  bottom: calc(var(--safe-b) + var(--pad));
-  width: calc(var(--jump) + var(--side) + 12px);
-  height: calc(var(--jump) + var(--side) + 12px);
-}
-.touch-cluster .touch-btn {
-  position: absolute;
-}
-.touch-btn.jump {
-  right: 0;
-  bottom: 0;
-  width: var(--jump);
-  height: var(--jump);
-  font-size: clamp(14px, 3.8vmin, 18px);
-}
-.touch-btn.sprint {
-  left: 0;
-  bottom: calc((var(--jump) - var(--side)) / 2);
-  width: var(--side);
-  height: var(--side);
-}
-.touch-btn.mode {
-  top: 0;
-  right: calc((var(--jump) - var(--side)) / 2);
-  width: var(--side);
-  height: var(--side);
-}
+.touch-btn i:empty { display: none; }
+.touch-btn.down { background: rgba(255, 190, 40, 0.85); transform: scale(0.94); }
+.touch-btn.off { opacity: 0.45; }
+.touch-btn.fire { right: 0; bottom: 0; width: var(--big); height: var(--big); background: rgba(235, 64, 64, 0.62); }
+.touch-btn.missile { right: calc(var(--big) + 6px); bottom: calc(var(--small) * 0.62); }
+.touch-btn.flare { right: calc(var(--big) + var(--small) + 12px); bottom: 0; }
+.touch-btn.boost { right: 0; bottom: calc(var(--big) + 8px); }
+.touch-btn.brake { right: calc(var(--small) + 8px); bottom: calc(var(--big) + 8px); }
+.touch-btn.ready { background: #ff4d3d; box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.85), 0 0 22px #ff7a5c; }
+.touch-btn.alarm { background: #ffb700; animation: alarm 0.35s infinite alternate; }
+@keyframes alarm { to { transform: scale(1.18); box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.8); } }
+@media (prefers-reduced-motion: reduce) { .touch-btn.alarm { animation: none; box-shadow: 0 0 0 5px #fff; } }

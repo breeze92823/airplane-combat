@@ -2,7 +2,8 @@
 // here may throw when the SDK is missing: a blocked sdk.bloxity.io leaves the
 // game fully playable on the default avatar and keyboard controls.
 // Docs: https://docs.bloxity.io/#html5
-import { GAME_SLUG, GAME_TITLE, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
+import { GAME_SLUG, GAME_TITLE, HOSTING_ID, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
+import { bloxityEnv } from './env.js'
 
 export function sdk() {
   if (DEV_MODE) return null
@@ -112,13 +113,7 @@ export function getPfp() {
   const raw = authState.user?.pfp || authState.guest?.pfp
   if (typeof raw !== 'string' || !raw) return ''
   try {
-    let base = 'https://static.bloxity.io'
-    try {
-      base = sdk()?.environment?.()?.staticUrl || base
-    } catch {
-      // Older SDK builds have no environment().
-    }
-    const url = new URL(raw, base)
+    const url = new URL(raw, bloxityEnv().staticUrl)
     return /^https?:$/.test(url.protocol) ? url.href : ''
   } catch {
     return ''
@@ -142,8 +137,7 @@ export function init() {
   }
 
   try {
-    const onLocalhost = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
-    SDK.init(onLocalhost ? { gameSlug: GAME_SLUG, portalUrl: 'https://bloxity.io' } : { gameSlug: GAME_SLUG })
+    SDK.init({ gameSlug: GAME_SLUG })
     SDK.game.loadingStep(`Loading ${GAME_TITLE}`)
 
     for (const key of Object.keys(SETTINGS)) {
@@ -155,8 +149,6 @@ export function init() {
       })
       if (typeof off === 'function') unsubscribers.push(off)
     }
-    SDK.settings.triggerAll?.()
-
     unsubscribers.push(SDK.auth.onUserChanged(onUser))
 
     if (typeof SDK.avatar?.onAvatarChanged === 'function') {
@@ -183,11 +175,20 @@ export function init() {
       }),
     )
 
-    SDK.game.loadingStep('Building the island')
+    SDK.game.loadingStep('Building the islands')
   } catch (err) {
     console.warn('[bloxity] init failed; running without the SDK', err)
     authState.ready = true
     emit(authListeners, authState)
+  }
+}
+
+// Re-sends every setting: call once audio and graphics exist.
+export function triggerSettings() {
+  try {
+    sdk()?.settings.triggerAll?.()
+  } catch {
+    // Non-fatal.
   }
 }
 
@@ -261,17 +262,6 @@ export function getSkinTextureUrl() {
   }
 }
 
-export const canCustomize = () => typeof sdk()?.avatar?.toggleCustomizer === 'function'
-
-// Opens / closes the portal's avatar editor; edits come back through onAvatarChanged.
-export function toggleCustomizer() {
-  try {
-    sdk()?.avatar.toggleCustomizer()
-  } catch {
-    // Ignore.
-  }
-}
-
 // --- Game server ------------------------------------------------------
 // Bloxity hosting has no fixed socket URL: the matchmaker picks a pod with room (or wakes one) and
 // the SDK returns its endpoint (the dev channel reaches the dev backend, prod the prod one). Each
@@ -285,10 +275,9 @@ export function canResolveServer() {
 }
 // { endpoint, relayRoomId }: relayRoomId is the matchmaker relay pinning the pod (the endpoint is
 // {playUrl}/v1/ws/<relayRoomId>). Rejects (net.js retries with backoff) when the matchmaker can't answer.
-export async function resolveServerEndpoint(userId) {
-  const { endpoint, roomId, cold } = await sdk().net.resolveEndpoint(GAME_SLUG, userId ? { userId } : undefined)
-  if (cold) console.info('[net] waking up a server...')
-  return { endpoint, relayRoomId: roomId }
+export async function resolveServerEndpoint() {
+  const { endpoint, roomId, cold } = await sdk().net.resolveEndpoint(HOSTING_ID)
+  return { endpoint, relayRoomId: roomId, cold: !!cold }
 }
 
 // The ?roomId= the page was opened with: the game page's Open Rooms Join button (a bare Colyseus
@@ -305,18 +294,11 @@ export function launchRoomId() {
 // can't be found. A bare id needs the matchmaker's cross-pod directory (a plain joinById through
 // any relay would usually land on another pod); a relay~room id is joined through its relay.
 export async function locateRoom(id) {
-  const playUrl = (() => {
-    try {
-      return sdk()?.environment?.()?.playUrl
-    } catch {
-      return '' // Older SDK builds have no environment().
-    }
-  })()
-  if (!playUrl || !id) return null
-  const base = playUrl.replace(/\/$/, '')
+  if (!id) return null
+  const base = bloxityEnv().playUrl.replace(/\/$/, '')
   const [relay, roomId] = id.includes('~') ? id.split('~', 2) : ['', id]
   if (relay) return { endpoint: `${base.replace(/^http/i, 'ws')}/v1/ws/${encodeURIComponent(relay)}`, roomId, relayRoomId: relay }
-  const res = await fetch(`${base}/v1/dir/${encodeURIComponent(GAME_SLUG)}/list`)
+  const res = await fetch(`${base}/v1/dir/${encodeURIComponent(HOSTING_ID)}/list`)
   const rooms = res.ok ? (await res.json())?.rooms ?? [] : []
   const r = rooms.find((r) => r.colyseusRoomId === roomId && !r.locked && r.players < r.maxPlayers)
   return r ? { endpoint: r.joinUrl, roomId: r.colyseusRoomId, relayRoomId: r.relayRoomId } : null
@@ -369,15 +351,4 @@ function estimatedReservedAreas(w, h) {
     { id: 'toolbar', left: 0, top: 0, width: Math.min(w, w < 480 ? w : 330), height: toolbarHeight },
     { id: 'chat', left: 0, top: toolbarHeight, width: Math.round(chatWidth + 8), height: compact ? 140 : 180 },
   ]
-}
-
-export function requestFullscreen(on) {
-  try {
-    const SDK = sdk()
-    if (!SDK) return
-    if (on) SDK.portal.requestFullscreen()
-    else SDK.portal.exitFullscreen()
-  } catch {
-    // Ignore.
-  }
 }
