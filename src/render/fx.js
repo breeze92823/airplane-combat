@@ -149,6 +149,24 @@ export class Fx {
       }
     }
   }
+  // A balloon bursts: cloth in its colour, drifting down.
+  confetti(x, y, z, color) {
+    this.bits.add(KIND.GLOW, x, y, z, 0, 0, 0, 0.18, 26, 34, WARM, WARM)
+    for (let i = this.many(70); i > 0; i--) {
+      const white = i % 3 === 0
+      this.bits.add(KIND.CHIP, x + rnd(8), y + rnd(9), z + rnd(8), rnd(48), rnd(40) + 8, rnd(48), 2.6 + Math.random() * 1.6, 1.7, 1.1, white ? SPRAY : color, white ? SPRAY : color, 9, 1.7)
+    }
+    for (let i = this.many(8); i > 0; i--) this.bits.add(KIND.SMOKE, x + rnd(6), y + rnd(6), z + rnd(6), rnd(20), rnd(20), rnd(20), 0.9, 4, 11, SMOKE_WHITE, SMOKE_WHITE, 0, 2.4)
+  }
+  // Drifting cargo breaks up.
+  crates(x, y, z) {
+    this.explosion(x, y, z, 0.5, 0, true)
+    for (let i = this.many(26); i > 0; i--) this.bits.add(KIND.CHIP, x + rnd(3), y + 1, z + rnd(3), rnd(34), 18 + Math.random() * 30, rnd(34), 1.9, 1.3, 1, WOOD, WOOD, 38, 0.5)
+  }
+  // Steam from the catapult along the runway.
+  steam(x, y, z, vx, vz) {
+    for (let i = this.many(1); i > 0; i--) this.bits.add(KIND.SMOKE, x + rnd(2.5), y, z + rnd(2.5), vx * 0.12 + rnd(7), 3 + Math.random() * 5, vz * 0.12 + rnd(7), 1.1, 1.2, 5, SPRAY, SPRAY, -2, 1.6)
+  }
   // Where a bullet hits.
   spark(x, y, z) {
     this.bits.add(KIND.GLOW, x, y, z, 0, 0, 0, 0.1, 6, 3, FLASH, WARM)
@@ -228,6 +246,7 @@ const SMOKE = [0.42, 0.43, 0.48]
 const SMOKE_WHITE = [0.95, 0.97, 1]
 const SPRAY = [0.95, 1, 1]
 const DUST = [0.85, 0.72, 0.5]
+const WOOD = [0.72, 0.5, 0.28]
 const LEAF = [0.35, 0.68, 0.24]
 const ASH = [0.3, 0.26, 0.3]
 const ASH2 = [0.6, 0.58, 0.64]

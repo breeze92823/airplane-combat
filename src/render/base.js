@@ -48,7 +48,6 @@ function buildBase([main, accent]) {
   const side = hangar.x + hangar.w / 2
   b.box([hangar.x, TOP + hangar.h - 0.6, hangar.z], [hangar.w + 1.5, 2, hangar.d + 1.5], main)
   b.box([side, TOP + 6, hangar.z], [0.8, 12, 32], '#363c4e')
-  for (let i = 0; i < 4; i++) b.box([side + 0.3, TOP + 2 + i * 3, hangar.z], [0.5, 0.4, 32], '#6c7890')
   b.box([side, TOP + 12.8, hangar.z], [1.2, 1.2, 34], accent)
 
   // Control tower.

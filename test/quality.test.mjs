@@ -58,6 +58,17 @@ test('slow at every level but better at the lowest: stays there', () => {
   assert.equal(g.level, 5)
 })
 
+test('a screen that refreshes at 57 or 55.6 is smooth, too', () => {
+  for (const fps of [57.2, 55.6]) {
+    const g = createGovernor(6)
+    assert.deepEqual(run(g, 100, () => 1000 / fps), [])
+    run(g, 20, (level) => Math.max(1000 / fps, 30 - level * 5))
+    assert.ok(g.level > 0)
+    run(g, 120, () => 1000 / fps)
+    assert.equal(g.level, 0)
+  }
+})
+
 test('one long stall changes nothing', () => {
   const g = createGovernor(6)
   assert.deepEqual(run(g, 60, (_, t) => (Math.floor(t) % 10 === 5 ? 900 : 16.7)), [])

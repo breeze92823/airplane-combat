@@ -5,6 +5,8 @@ import { createFlightCamera } from './flightCamera.js'
 import { Predictor } from './net/predict.js'
 import { TickClock, Track } from './net/interp.js'
 import { createBaseGuns } from './render/base.js'
+import { createLife } from './render/life.js'
+import { erupting } from './shared/targets.js'
 import { createWalk } from './deck/walker.js'
 import { JetView, missileGeometry, missileMaterial } from './render/jet.js'
 import { play, updateAudio } from './audio.js'
@@ -35,6 +37,10 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
   const walk = createWalk(scene) // the player on foot
   const baseGuns = createBaseGuns(scene, map, fx, play)
   const baseTargets = map.bases.map(() => [])
+  const world = createLife(scene, map, fx, play)
+  const jets = [] // places of the jets close enough to startle birds
+  const busy = map.bases.map(() => 0) // what the crew of each base has to do
+  let quake = 0
   const dummy = new Object3D()
   dummy.rotation.order = 'YXZ'
 
@@ -125,6 +131,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
       if (s.flags & FLAG.ALIVE) p.track.push(state.tick, s)
     }
     for (const [id, p] of pilots) if (!state.pilots.has(id)) dropPilot(id, p)
+    world.targets.setMask(state.targets ?? -1)
 
     for (const [id, s] of state.missiles) {
       let o = missiles.get(id)
@@ -150,6 +157,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
       resetAim(predictor.state.yaw)
       cam.snap()
       hud.hideDown()
+      hud.wipe()
       play.spawn()
       if (!hinted) hud.hint('Welcome to your base! Launch when you are ready', 8)
     }
@@ -168,6 +176,11 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
       fight = 5
       const p = pilots.get(d.id)
       if (p) fx.spark(p.pose.x, p.pose.y, p.pose.z)
+      else if (d.target >= 0) {
+        const t = world.targets.where(d.target)
+        world.targets.hit(d.target)
+        fx.spark(t.x, t.y, t.z)
+      }
     } else if (type === 'hurt') {
       play.hurt()
       fight = 6
@@ -191,8 +204,9 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
       } else hud.banner(d.name, `Stunt route  +${d.points} points`)
     } else if (type === 'cash') {
       if (d.amount) play.cash()
-      hud.cash(d.amount, d.repeat ? 'same player again' : d.kind === 'assist' ? 'assist' : '')
-    } else if (type === 'down') onDown(d)
+      hud.cash(d.amount, d.repeat ? 'same player again' : { assist: 'assist', balloon: 'balloon', tank: 'fuel tank', cargo: 'cargo' }[d.kind] ?? '')
+    } else if (type === 'pop') world.targets.pop(d.i)
+    else if (type === 'down') onDown(d)
   }
 
   function onDown(d) {
@@ -238,7 +252,14 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
   // On the runway and during the automatic take-off.
   function taxi(input, s) {
     if (walk.on) input.buttons = 0
-    if (s.ground === GROUND.PARKED && input.buttons & BTN.LAUNCH) play.boost()
+    if (s.ground === GROUND.PARKED && input.buttons & BTN.LAUNCH) {
+      play.boost()
+      cam.shake(0.8)
+    }
+    if (s.ground === GROUND.ROLLING) {
+      forward(s.yaw, 0, nose)
+      fx.steam(s.x - nose.x * 7, BASE.deck + 0.6, s.z - nose.z * 7, nose.x * s.speed, nose.z * s.speed)
+    }
     predictor.step(input)
     net.send(input)
     wasBoosting = s.ground === GROUND.ROLLING
@@ -336,6 +357,8 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
       lod: mine ? 1e9 : preset().lod,
     })
     p.view.root.updateMatrixWorld()
+    jets.push(o)
+    if (!p.leader && ground) busy[p.base] = parked ? 1 : 2
     shadows.add(o, p.dist, mine && preset().shadows)
     const steam = p.dist < 500 && !ground ? p.view.steam(o, dt, time, camera, sun, rich && preset().bloom, p.dist, boosting) : 0
     if (steam > 0.05 && smokeWait <= 0) {
@@ -496,6 +519,8 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
       volcanoWait = 0.3
       fx.volcano(mapView.vent)
     }
+    jets.length = 0
+    busy.fill(0)
     shadows.begin()
     for (const p of pilots.values()) drawPilot(p, dt, fxDt, renderTick)
     shadows.end()
@@ -546,8 +571,10 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     if (alive) {
       if (s.ground) resetAim(s.yaw, s.pitch) // the camera waits straight behind the jet
       gunDirection(s, inputState.aimYaw, inputState.aimPitch, gun)
-      const t = pickAssist(pose, gun, targets, inputState.touch ? ASSIST.touch : ASSIST.desktop, GUN.range * 0.96)
-      if (t && t.seen && !t.safe && !safe) onTarget = t
+      const cone = inputState.touch ? ASSIST.touch : ASSIST.desktop
+      // Jets first, then balloons and the like: the server's rule.
+      const t = pickAssist(pose, gun, targets, cone, GUN.range * 0.96) ?? pickAssist(pose, gun, world.targets.alive, cone, GUN.range * 0.96)
+      if (t && t.seen && !t.safe && !safe && !s.ground) onTarget = t
       forward(pose.yaw, pose.pitch, nose)
       for (const k of ['x', 'y', 'z']) {
         frame.nose[k] = pose[k] + nose[k] * 500
@@ -575,7 +602,19 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     updateAudio(camera, alive && !walk.on ? { speed: s.speed, boosting: wasBoosting } : null, fight > 0 || (me?.warn && alive) ? 1 : closest < 500 && alive ? 0.45 : 0)
     fx.update(fxDt, camera)
     if (alive) mapView.clouds.pierce(pose, dt)
-    mapView.update(time, camera, preset().land, renderTick * STEP)
+    const serverTime = renderTick * STEP
+    world.update(fxDt, time, serverTime, camera, jets, busy)
+    const fury = mapView.vent ? erupting(serverTime) : 0
+    quake -= dt
+    if (fury > 0 && quake <= 0) {
+      quake = 0.22
+      const v = mapView.vent
+      fx.erupt(v, 0.5 + fury * 0.5)
+      play.rumble(v.x, v.y, v.z)
+      const far = Math.hypot(pose.x - v.x, pose.y - v.y, pose.z - v.z)
+      if (alive && far < 1100) cam.shake(0.22 * fury * (1 - far / 1100))
+    }
+    mapView.update(time, camera, preset().land, serverTime)
 
     hurtGlow = Math.max(0, hurtGlow - dt * 1.8)
     cloudGlow = lerp(cloudGlow, map.inCloud(camera.position) ? (mapView.clouds.volumetric ? 0.15 : 0.55) : 0, 1 - Math.exp(-6 * dt))

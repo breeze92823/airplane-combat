@@ -215,6 +215,25 @@ export const play = {
     const p = place(x, y, z, 200)
     if (p) hiss('bandpass', 500, 2200, 0.6, 0.4, p, ctx.currentTime, 0.03)
   }),
+  // A balloon, a crate, startled birds, the volcano.
+  pop: guard((x, y, z) => {
+    const p = place(x, y, z, 300)
+    if (!p) return
+    hiss('bandpass', 2600, 500, 0.12, 0.9, p)
+    tone('sine', 520, 130, 0.16, 0.5, p)
+  }),
+  crack: guard((x, y, z) => {
+    const p = place(x, y, z, 260)
+    if (p) hiss('bandpass', 900, 260, 0.22, 0.9, p, ctx.currentTime, 0.004, 1.4)
+  }),
+  birds: guard((x, y, z) => {
+    const p = place(x, y, z, 140)
+    if (p) for (let i = 0; i < 5; i++) tone('sine', 2300 + Math.random() * 900, 1500 + Math.random() * 500, 0.11, 0.16, p, ctx.currentTime + i * 0.09 + Math.random() * 0.05)
+  }),
+  rumble: guard((x, y, z) => {
+    const p = place(x, y, z, 700)
+    if (p) hiss('lowpass', 130, 50, 1.4, 1, p, ctx.currentTime, 0.3)
+  }),
   denied: guard(() => tone('square', 170, 130, 0.1, 0.07)),
   flare: guard(() => {
     for (let i = 0; i < 4; i++) hiss('highpass', 2500, 900, 0.16, 0.17, sfx, ctx.currentTime + i * 0.07)

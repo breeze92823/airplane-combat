@@ -7,7 +7,7 @@ import { Client } from '@colyseus/sdk'
 import * as bloxity from '../bloxity.js'
 import { bloxityEnv } from '../env.js'
 
-const EVENTS = ['spawn', 'hit', 'hurt', 'bonus', 'cash', 'down', 'flare', 'boom']
+const EVENTS = ['spawn', 'hit', 'hurt', 'bonus', 'cash', 'down', 'flare', 'boom', 'pop']
 const GIVE_UP_MS = 60_000
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 

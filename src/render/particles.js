@@ -99,7 +99,7 @@ export class Particles {
             c.xy += mat2(r.x, r.y, -r.y, r.x) * corner * size;
           }
           vUv = position.xy;
-          vColor = vec4(mix(from.rgb, to.rgb, k), smoothstep(4.0, 16.0, far));
+          vColor = vec4(mix(from.rgb, to.rgb, k), kind == ${KIND.SMOKE} ? smoothstep(9.0, 34.0, far) : smoothstep(4.0, 16.0, far));
           vInfo = vec4(k, from.a, to.a, far);
           vSun = (viewMatrix * vec4(sun, 0.0)).xyz;
           gl_Position = projectionMatrix * c;

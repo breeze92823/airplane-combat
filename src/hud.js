@@ -131,6 +131,14 @@ export function createHud({ onScoreTap, onAction }) {
   layout()
   const reserved = (x, y) => areas.some((a) => x > a.left - 14 && x < a.left + a.width + 14 && y > a.top - 14 && y < a.top + a.height + 14)
 
+  let lastScore = 0
+  let lastHp = 0
+  // Restarts the short animation of an element (class `bump`).
+  const bump = (node) => {
+    node.classList.remove('bump')
+    void node.offsetWidth
+    node.classList.add('bump')
+  }
   const setBar = (b, k) => {
     if (Math.abs(k - b.last) < 0.004) return
     b.last = k
@@ -380,6 +388,8 @@ export function createHud({ onScoreTap, onAction }) {
       }
 
       // Panels: the page is only touched when a value changes.
+      if (f.score > lastScore) bump(scoreValue)
+      lastScore = f.score
       setText(scoreValue, f.score.toLocaleString('en'))
       setText(rank, f.rank ? `${f.rank} of ${f.pilots}` : '')
       money.hidden = f.cash === null
@@ -396,6 +406,8 @@ export function createHud({ onScoreTap, onAction }) {
       if (f.action) setText(action.label, f.action)
       actions.classList.toggle('low', f.parked)
       document.body.classList.toggle('acting', !!f.action && !f.parked)
+      if (f.hp < lastHp - 1) bump(health.b)
+      lastHp = f.hp
       setBar(health, f.hp / HEALTH.max)
       setText(health.text, f.safe ? 'Home: safe, guns off' : f.protect > 0 ? `Shield ${Math.ceil(f.protect)}` : String(Math.ceil(f.hp)))
       health.b.classList.toggle('low', f.hp < 35)
@@ -431,6 +443,11 @@ export function createHud({ onScoreTap, onAction }) {
       bannerTimer = 1.9
     },
     // Money earned. note: why it is less, or what for.
+    // A new life: the picture opens up from white.
+    wipe() {
+      const d = el('div', 'hud-wipe', root)
+      setTimeout(() => d.remove(), 700)
+    },
     cash(amount, note = '') {
       const d = el('div', amount ? '' : 'none', null, amount ? `+$${amount}` : 'No pay')
       if (note) el('small', '', d, note)

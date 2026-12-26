@@ -38,6 +38,7 @@ export function createGovernor(count) {
   let climbed = false // the last change was upwards
   let from = null // where a way down began: { level, ms }
   let rest = 0 // s left of leaving it alone
+  let pace = 1000 / Q.slowFps // ms: the best this screen has managed; some refresh a little below 60
 
   function move(to) {
     level = to
@@ -46,6 +47,7 @@ export function createGovernor(count) {
     return true
   }
   function judge(ms, seconds) {
+    pace = Math.min(pace, ms)
     if (rest > 0) {
       rest -= seconds
       return false
@@ -54,7 +56,7 @@ export function createGovernor(count) {
       settle--
       return false
     }
-    if (ms > 1000 / Q.slowFps) {
+    if (ms > Math.max(1000 / Q.slowFps, pace * 1.04)) {
       calm = 0
       if (++slow < Q.slowWindows) return false
       if (climbed) {
@@ -72,7 +74,7 @@ export function createGovernor(count) {
     }
     slow = 0
     from = null
-    if (ms > 1000 / Q.fastFps) {
+    if (ms > Math.max(1000 / Q.fastFps, pace * 1.02)) {
       calm = 0
       return false
     }

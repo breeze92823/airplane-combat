@@ -73,3 +73,7 @@ High 915x1069: 60 fps in all scenes, GPU 11.0-12.2 ms, at most 91 draws and 117k
 ## V11 lens and final look, 2026-12-27
 
 High 915x1069: 60 fps in all scenes, GPU 10.3-11.6 ms, at most 93 draws and 117k triangles. Medium only gains one sprite.
+
+## V12 interaction, 2026-12-27
+
+High 915x1069: GPU 11.4-12.6 ms, at most 100 draws and 124k triangles. Medium 375x812: GPU 2.4-2.5 ms, at most 77 draws and 84k triangles. Both ran at 57 fps because the browser itself only refreshed at 55.6-57 that evening (measured on an empty page).
