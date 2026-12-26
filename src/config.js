@@ -1,8 +1,8 @@
 // Every client setting that is not a gameplay number (those are in shared/tuning.js).
 
 // --- Identity -------------------------------------------------------------
-export const GAME_SLUG = 'jet-clash' // the slug on bloxity.io: SDK init, token and reward checks
-export const HOSTING_ID = 'jet-clash' // the id on Bloxity hosting: matchmaker and room directory
+export const GAME_SLUG = 'airplane-combat' // the slug on bloxity.io: SDK init, token and reward checks
+export const HOSTING_ID = 'airplane-combat' // the id on Bloxity hosting: matchmaker and room directory
 export const GAME_TITLE = 'Jet Clash'
 
 // Forces the Bloxity SDK and avatar CDN to be treated as unavailable (see .env.example).
