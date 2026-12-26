@@ -28,7 +28,7 @@ export const FOG = { near: 900, far: 4600 }
 export const VIEW = { near: 1.5, far: 9000 }
 // The land (render/terrain.js). lod: m up to which the full and the half detail are drawn, times the
 // preset's `land`.
-export const TERRAIN = { texture: 512, lod: [420, 1250] }
+export const TERRAIN = { texture: 384, lod: [420, 1250] }
 export const SEA = { size: 8500, deep: '#0f86dc', shallow: '#4fe3e0', foam: '#ffffff' }
 
 // The shadow map around the own jet (lighting.js): half its width, how far the light stands off, m.

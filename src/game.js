@@ -332,6 +332,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
     })
     p.view.root.updateMatrixWorld()
     shadows.add(o, p.dist, mine && preset().shadows)
+    if (p.dist < 500) mapView.gust(o.x, o.y, o.z, o.speed)
     const load = clamp(Math.abs(mine ? o.bank : o.roll) * 0.6, 0, 0.5)
     p.trails.forEach((t, i) => {
       if (!t) return

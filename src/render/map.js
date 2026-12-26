@@ -9,6 +9,7 @@ import { archPoints, GRID } from '../shared/map.js'
 import { mulberry32 } from '../shared/math.js'
 import { buildBases } from './base.js'
 import { Builder } from './builder.js'
+import { createFoliage } from './foliage.js'
 import { createTerrain } from './terrain.js'
 
 const HALF = GRID.half
@@ -64,29 +65,7 @@ function buildRocks(scene, map, material) {
   scene.add(still(new Mesh(toCreasedNormals(b.build(), 0.75), material)))
 }
 
-function buildPlants(scene, map) {
-  const palm = (() => {
-    const b = new Builder()
-    b.pole([0, -2, 0], [1.2, 6, 0], 0.8, 0.6, '#b98352', 5)
-    b.pole([1.2, 6, 0], [3.2, 13, 0], 0.6, 0.45, '#c9925d', 5)
-    for (let i = 0; i < 7; i++) {
-      const w = (i / 7) * Math.PI * 2
-      const c = Math.cos(w)
-      const s = Math.sin(w)
-      const P = (r, y, side) => [3.2 + c * r - s * side, 13 + y, s * r + c * side]
-      const g = i % 2 ? '#4fc552' : '#37ad49'
-      b.quad(P(0, 0.3, -0.3), P(3.4, 1.5, -1.3), P(3.4, 1.5, 1.3), P(0, 0.3, 0.3), g)
-      b.quad(P(3.4, 1.5, -1.3), P(7, -1.6, -0.3), P(7, -1.6, 0.3), P(3.4, 1.5, 1.3), g)
-    }
-    return b.build()
-  })()
-  const pine = (() => {
-    const b = new Builder()
-    b.pole([0, -3, 0], [0, 4, 0], 0.9, 0.7, '#a06d44', 5)
-    b.pole([0, 3, 0], [0, 11, 0], 5, 1.4, '#2f9c4c', 7)
-    b.pole([0, 9, 0], [0, 17, 0], 3.6, 0.1, '#46b858', 7)
-    return b.build()
-  })()
+function buildHuts(scene, map) {
   const hut = (() => {
     const b = new Builder()
     b.box([0, 2, 0], [9, 8, 8], '#fff4dc')
@@ -119,8 +98,6 @@ function buildPlants(scene, map) {
     scene.add(still(mesh))
   }
   const plantMaterial = new MeshLambertMaterial({ vertexColors: true, side: 2 })
-  scatter(palm, 230, (y, s) => y > 2.5 && y < 14 && s < 0.4, 1.35)
-  scatter(pine, 200, (y, s) => y > 20 && y < 190 && s < 0.6, 1.3)
   scatter(hut, 26, (y, s) => y > 5 && y < 40 && s < 0.12, 1.3)
 }
 
@@ -234,11 +211,12 @@ function buildClouds(scene, map) {
 }
 
 // sun: direction towards it. rich: relief on the ground, for stronger devices.
-export function createMapView(scene, map, sun, rich) {
+export function createMapView(scene, map, renderer, sun, rich) {
   const terrain = createTerrain(scene, map, sun, rich)
   buildRocks(scene, map, terrain.rock)
   buildBases(scene, map)
-  buildPlants(scene, map)
+  buildHuts(scene, map)
+  const foliage = createFoliage(scene, map, renderer, sun, terrain.light, rich)
   const rings = buildRings(scene, map)
   const sea = buildSea(scene, map)
   buildClouds(scene, map)
@@ -253,8 +231,10 @@ export function createMapView(scene, map, sun, rich) {
   }
   return {
     vent, // where the volcano smokes
+    gust: foliage.gust,
     update(time, camera, detail) {
       terrain.update(camera, detail)
+      foliage.update(time, camera, detail)
       sea.uniforms.time.value = time % 1000
       rings.material.opacity = 0.42 + Math.sin(time * 2.4) * 0.16
     },

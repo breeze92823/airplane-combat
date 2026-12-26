@@ -49,3 +49,7 @@ Taken in turns with V1 on the same evening (other programs were busy, so only th
 | Medium, 375x812 | fps | 60 | 60 | 60 | 60 | 60 |
 
 Medium 375x812 at most 58 draw calls and 114k triangles. Baking heights, light, chunks and textures adds about 0.8 s to loading on this laptop.
+
+## V3 foliage, 2026-12-27
+
+High 915x1069: 60 fps in all scenes, GPU 10.8-11.8 ms, at most 84 draws and 131k triangles. Medium 375x812: 60 fps, GPU 1.9-2.1 ms, at most 60 draws and 94k triangles (V2: 58 and 114k).

@@ -17,11 +17,31 @@ function tiled(cx, cy, rand) {
   }
 }
 
+// Broken stone: every block has its own height and dark joints around it.
+function blocks(cx, cy, rand) {
+  const px = Float32Array.from({ length: cx * cy }, () => 0.15 + rand() * 0.7)
+  const py = Float32Array.from({ length: cx * cy }, () => 0.15 + rand() * 0.7)
+  const tone = Float32Array.from({ length: cx * cy }, () => rand() * 0.45)
+  return (x, y) => {
+    const fx = (((x % 1) + 1) % 1) * cx, fy = (((y % 1) + 1) % 1) * cy
+    const ix = Math.floor(fx), iy = Math.floor(fy)
+    let first = 9, second = 9, own = 0
+    for (let j = -1; j <= 1; j++) {
+      for (let i = -1; i <= 1; i++) {
+        const k = ((iy + j + cy) % cy) * cx + ((ix + i + cx) % cx)
+        const dx = ix + i + px[k] - fx, dy = iy + j + py[k] - fy, d = Math.sqrt(dx * dx + dy * dy)
+        if (d < first) { second = first; first = d; own = tone[k] } else if (d < second) second = d
+      }
+    }
+    return Math.min(1, (second - first) * 5) * (0.55 + own)
+  }
+}
+
 export function groundPixels(n) {
   const rand = mulberry32(17)
   const a = tiled(4, 4, rand), b = tiled(9, 9, rand), c = tiled(21, 21, rand), d = tiled(47, 47, rand), e = tiled(101, 101, rand)
   const blade = tiled(90, 34, rand), blade2 = tiled(38, 96, rand)
-  const crack = tiled(7, 11, rand), crack2 = tiled(17, 27, rand)
+  const block = blocks(6, 10, rand), block2 = blocks(15, 23, rand)
   const out = new Float32Array(n * n * 4)
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
@@ -29,9 +49,7 @@ export function groundPixels(n) {
       const wx = (b(x, y) - 0.5) * 0.09, wy = (b(y, x) - 0.5) * 0.09
       out[o] = Math.sin((y * 14 + (a(x, y) + b(x, y)) * 1.6) * Math.PI * 2) * 0.22 + e(x, y) * 0.5 + d(x, y) * 0.2
       out[o + 1] = Math.max(blade(x + wx, y), blade2(x, y + wy)) * 0.75 + c(x, y) * 0.5 + b(x, y) * 0.25
-      // Cracks are where the noise crosses its middle.
-      const k = Math.min(Math.abs(crack(x + wx, y + wy) - 0.5) * 7, Math.abs(crack2(x - wy, y + wx) - 0.5) * 5 + 0.25, 1)
-      out[o + 2] = k * 0.7 + c(x, y) * 0.3 + d(x, y) * 0.28
+      out[o + 2] = block(x + wx * 0.5, y + wy * 0.5) * 0.75 + block2(x + wx * 0.3, y + wy * 0.3) * 0.4 + d(x, y) * 0.25
       out[o + 3] = a(x, y) * 0.5 + b(x, y) * 0.32 + c(x, y) * 0.18
     }
   }

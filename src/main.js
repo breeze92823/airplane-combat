@@ -41,7 +41,7 @@ const camera = new PerspectiveCamera(CHASE.fov, 1, VIEW.near, VIEW.far)
 const postfx = createPostFx(renderer, scene, camera)
 const lighting = createLighting(scene, renderer)
 setJetEnvironment(lighting.environment)
-const mapView = createMapView(scene, CORAL_ISLES, lighting.sun, !COARSE_POINTER)
+const mapView = createMapView(scene, CORAL_ISLES, renderer, lighting.sun, !COARSE_POINTER)
 const shadows = createShadows(scene, CORAL_ISLES, lighting.sun)
 const fx = new Fx(scene)
 
@@ -184,5 +184,22 @@ window.addEventListener('beforeunload', () => {
   bloxity.teardown()
 })
 
-// Dev only: __game in the console.
-if (import.meta.env.DEV) window.__game = { game, mapView, net, renderer, scene, camera, hud, fx, inputState, applySetting, get governor() { return governor } }
+// Dev only: __game in the console. __game.cam([x, y, z], [x, y, z] to look at, fov) stops the game and
+// draws one picture from there, without the HUD; returns triangles and draw calls.
+if (import.meta.env.DEV) {
+  const cam = (from, to, fov = 60, time = 20) => {
+    renderer.setAnimationLoop(null)
+    for (const e of document.querySelectorAll('#hud, .hud-launch, .touch, #touch')) e.style.display = 'none'
+    camera.position.set(...from)
+    camera.lookAt(...to)
+    camera.fov = fov
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    lighting.update(camera, game.focus)
+    mapView.update(time, camera, preset.land)
+    renderer.info.reset()
+    postfx.render()
+    return [renderer.info.render.triangles, renderer.info.render.calls]
+  }
+  window.__game = { game, mapView, net, renderer, scene, camera, hud, fx, inputState, applySetting, cam, get governor() { return governor } }
+}
