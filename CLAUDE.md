@@ -12,6 +12,7 @@ Multiplayer arcade dogfighting for Bloxity. The build plan is `../FIGHTER_JET_PR
 - `npm run dev` (needs the backend on :2567), `npm run build`, `npm test` (node test runner: flight vectors, prediction, interpolation).
 - `npm run sync` copies `src/shared/` and `test/flight-vectors.json` to the server repo. Run it after **every** edit in `src/shared/`; tests in both repos fail while they differ. After a deliberate change to how jets fly, run `node scripts/make-vectors.mjs` first.
 - `?lag=100&jitter=20` (dev only) simulates 100 ms of round trip and shows fps, draw calls and the last prediction error. `__game` in the console holds the live objects.
+- `?bench` flies a fixed benchmark without a server (`src/bench/`); how to run it and past results are in `BENCHMARKS.md`. Run it before and after every visual change.
 - Dev console shows one refused request to localhost:4000: the SDK looking for a local Bloxity API. Harmless.
 
 ## Files (`src/`)
@@ -23,6 +24,7 @@ Multiplayer arcade dogfighting for Bloxity. The build plan is `../FIGHTER_JET_PR
 - Duplicates are ordinary entries in `state.pilots` with `leader` set (and their leader's name): skip them wherever players are counted, ranked or listed. Same `base` = same side.
 - Base guns: the server deals the damage; `render/base.js` `createBaseGuns` only plays the show from the same distances. `map.steerClear` bends a heading around the bases' guns: the autopilot (in `flight.js`) and the bots use it.
 - `render/`: `builder.js` flat-shaded vertex-colour geometry, `jet.js` (2 LODs, one draw call per body), `pilot.js` own Bloxity avatar in the cockpit, `map.js`, `base.js`, `fx.js` pooled puffs, tracers, rings, contrails. No allocation in the frame loop. No shadow maps.
+- `quality.js`: automatic quality. The portal's `graphics_quality` is the ceiling; slow frames lower the resolution first, then the effects (`AUTO_QUALITY` in config.js), and it climbs back. `main.js` `applyQuality` is the only place that sets the pixel ratio and preset.
 - `hud.js` + `hud.css`: DOM panels + one canvas for markers. Kept out of Bloxity's reserved areas; nothing in the top-left.
 - `audio.js`: everything synthesised, calm + combat music layers. `flightCamera.js`: chase camera, honours `prefers-reduced-motion`.
 - `deck/`: the base game's walking player, physics and camera, **parked and not imported** until the carrier deck (Phase 4). It still expects `inputState.move/look/zoom/jump/sprint`, which `input.js` no longer has. `avatar/animator.js` belongs to it.

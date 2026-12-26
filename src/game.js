@@ -19,7 +19,8 @@ const TRAIL_COLOR = [1, 1, 1]
 const MAX_MISSILES = 32
 const STREAK_NAMES = { 3: 'On fire!', 5: 'Unstoppable!', 8: 'Sky legend!', 12: 'GODLIKE!' }
 
-export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net, preset, loadPilot }) {
+// drive: optional, fn(flight state, input) -> input, flies the own jet instead of the player.
+export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net, preset, loadPilot, drive }) {
   const predictor = new Predictor()
   const clock = new TickClock()
   const cam = createFlightCamera(camera, map)
@@ -237,7 +238,8 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
 
   // --- Simulation steps ----------------------------------------------------------------------
   function fly(view) {
-    const input = stepInput(inputState.touch && !!onTarget, view)
+    let input = stepInput(inputState.touch && !!onTarget, view)
+    if (drive) input = drive(predictor.state, input) // the benchmark flies
     const s = predictor.state
     if (s.ground) return taxi(input, s)
     if (baseDistance(home(), s) < AA.range) input.buttons &= ~BTN.FIRE // the server does the same

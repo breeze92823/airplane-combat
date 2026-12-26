@@ -1,0 +1,12 @@
+.bench {
+  position: fixed; inset: 0; z-index: 50; margin: auto; width: min(94vw, 640px); height: fit-content; max-height: 88dvh; overflow: auto;
+  box-sizing: border-box; padding: 16px; border-radius: 16px; background: #10264df2; color: #fff; font: 500 13px Fredoka, sans-serif;
+  touch-action: pan-y; user-select: text; -webkit-user-select: text;
+}
+.bench h2 { margin: 0 0 4px; font-size: 20px; }
+.bench p { margin: 4px 0; overflow-wrap: anywhere; }
+.bench table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bench th, .bench td { padding: 5px 3px; text-align: right; }
+.bench th:first-child, .bench td:first-child { text-align: left; }
+.bench tr + tr { border-top: 1px solid #ffffff30; }
+.bench button { min-height: 44px; margin: 10px 8px 0 0; padding: 0 18px; border: 0; border-radius: 12px; background: #ffd23f; color: #24304d; font: 600 15px Fredoka, sans-serif; cursor: pointer; }

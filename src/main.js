@@ -1,12 +1,13 @@
 // Boot: Bloxity SDK -> renderer -> sky and map -> connection -> loop. The SDK is optional everywhere.
 import { Mesh, NeutralToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
 import * as bloxity from './bloxity.js'
-import { CHASE, graphicsPreset, SKY, VIEW } from './config.js'
+import { CHASE, COARSE_POINTER, GRAPHICS_PRESETS, graphicsPreset, SKY, VIEW } from './config.js'
 import { install as installInput, inputState, press, requestLock, setSensitivity } from './input.js'
 import { installTouch } from './touch.js'
 import { installAudio, setVolume } from './audio.js'
 import { createLighting } from './lighting.js'
 import { createPostFx } from './postfx.js'
+import { createGovernor, qualityLevels } from './quality.js'
 import { createMapView } from './render/map.js'
 import { Fx } from './render/fx.js'
 import { JetView, missileGeometry, missileMaterial } from './render/jet.js'
@@ -18,7 +19,13 @@ import { CORAL_ISLES } from './shared/map.js'
 
 bloxity.init()
 
-let preset = graphicsPreset(bloxity.settings.graphics_quality)
+// ?bench: see bench/bench.js. Loaded only then.
+const query = new URLSearchParams(location.search)
+const benchModule = query.has('bench') ? await import('./bench/bench.js') : null
+const chosen = () => (benchModule && GRAPHICS_PRESETS[query.get('bench')] ? query.get('bench') : bloxity.settings.graphics_quality)
+const autoQuality = !benchModule || query.has('auto')
+
+let preset = graphicsPreset(chosen())
 const renderer = new WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance' })
 renderer.outputColorSpace = SRGBColorSpace
 renderer.toneMapping = NeutralToneMapping // keeps the toy colours saturated
@@ -52,33 +59,48 @@ function resize() {
 }
 window.addEventListener('resize', resize)
 
+// The chosen preset, lowered by automatic quality when this device cannot keep up.
+let levels = []
+let governor = null
+let built = '' // what the post effects were last built for
+function applyQuality() {
+  const level = levels[governor.level]
+  preset = level.preset
+  fx.density = preset.particles
+  renderer.setPixelRatio(level.dpr)
+  const need = `${preset.bloom} ${preset.antialias}`
+  if (need !== built) postfx.configure(preset)
+  built = need
+  resize()
+}
+
 function applySetting(key, value) {
   if (key === 'master_volume') setVolume('master', value / 100)
   else if (key === 'music_volume') setVolume('music', value / 100)
   else if (key === 'camera_sensitivity') setSensitivity(value)
   else if (key === 'show_fps') hud.fps(value ? '…' : '')
   else if (key === 'graphics_quality') {
-    preset = graphicsPreset(value)
-    fx.density = preset.particles
-    renderer.setPixelRatio(Math.min(devicePixelRatio, preset.dpr))
-    postfx.configure(preset)
-    resize()
+    levels = qualityLevels(chosen(), devicePixelRatio)
+    governor = createGovernor(levels.length)
+    applyQuality()
   }
 }
 for (const key of Object.keys(bloxity.settings)) applySetting(key, bloxity.settings[key])
 bloxity.onSetting(applySetting)
 bloxity.triggerSettings()
 
-const net = createNet(
-  {
-    status: (line) => hud.status(line),
-    patch: (state) => game.on.patch(state),
-    me: (m) => game.on.me(m),
-    event: (type, data) => game.on.event(type, data),
-  },
+const on = {
+  status: (line) => hud.status(line),
+  patch: (state) => game.on.patch(state),
+  me: (m) => game.on.me(m),
+  event: (type, data) => game.on.event(type, data),
+}
+const bench = benchModule?.createBench({ on, renderer, describe })
+const net = bench?.net ?? createNet(
+  on,
   () => ({ name: bloxity.authState.user || bloxity.authState.guest ? bloxity.displayName() : 'Pilot', touch: inputState.touch }),
 )
-game = createGame({ scene, camera, map: CORAL_ISLES, mapView, fx, hud, touchUi, net, preset: () => preset, loadPilot: loadOwnPilot })
+game = createGame({ scene, camera, map: CORAL_ISLES, mapView, fx, hud, touchUi, net, preset: () => preset, loadPilot: loadOwnPilot, drive: bench?.drive })
 
 // One frame with everything that will ever be drawn, so no shader is left to compile in a fight.
 bloxity.loadingStep('Warming up the engines')
@@ -90,6 +112,8 @@ bloxity.loadingStep('Warming up the engines')
   scene.add(jet.root, missile)
   fx.warm()
   postfx.render()
+  // Automatic quality may switch bloom off in the middle of a fight: have the shaders for that too.
+  if (preset.bloom) renderer.render(scene, camera)
   scene.remove(jet.root, missile)
 }
 
@@ -99,24 +123,40 @@ net.connect()
 // The portal's loading screen goes away once a real frame of flying is on screen, or after 12 s.
 setTimeout(bloxity.notifyFirstFrame, 12_000)
 
+// For the benchmark's report.
+function describe() {
+  const gl = renderer.getContext()
+  const ext = gl.getExtension('WEBGL_debug_renderer_info')
+  return {
+    preset: chosen(), auto: autoQuality ? `on, ended ${governor.level} of ${levels.length - 1} steps down` : 'off', coarsePointer: COARSE_POINTER,
+    pixels: `${renderer.domElement.width}x${renderer.domElement.height} (${renderer.getPixelRatio().toFixed(2)} per CSS pixel)`,
+    gpu: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER), browser: navigator.userAgent, date: new Date().toISOString(),
+  }
+}
+
 let last = performance.now()
 let frames = 0
 let since = last
 renderer.setAnimationLoop(() => {
   const now = performance.now()
-  const dt = Math.min((now - last) / 1000, 0.25)
+  const ms = now - last
+  const dt = Math.min(ms / 1000, 0.25)
   last = now
+  if (autoQuality && game.playing && governor.frame(ms)) applyQuality()
+  bench?.before(ms)
   game.update(dt)
   lighting.update(camera)
   renderer.info.reset()
   postfx.render()
+  bench?.after()
   if (game.playing) bloxity.notifyFirstFrame()
   frames++
   if (now - since >= 500) {
     if (bloxity.settings.show_fps || LAG.ms) {
       const info = renderer.info.render
       const lag = LAG.ms ? `  lag ${LAG.ms} ms  fix ${game.debug.predictor.lastError.toFixed(2)} m` : ''
-      hud.fps(`${Math.round((frames * 1000) / (now - since))} fps  ${info.calls} calls  ${Math.round(info.triangles / 1000)}k${lag}`)
+      const eased = governor.level ? `  quality -${governor.level}` : ''
+      hud.fps(`${Math.round((frames * 1000) / (now - since))} fps  ${info.calls} calls  ${Math.round(info.triangles / 1000)}k${eased}${lag}`)
     }
     frames = 0
     since = now
@@ -130,4 +170,4 @@ window.addEventListener('beforeunload', () => {
 })
 
 // Dev only: __game in the console.
-if (import.meta.env.DEV) window.__game = { game, net, renderer, scene, camera, hud, fx, inputState, applySetting }
+if (import.meta.env.DEV) window.__game = { game, net, renderer, scene, camera, hud, fx, inputState, applySetting, get governor() { return governor } }

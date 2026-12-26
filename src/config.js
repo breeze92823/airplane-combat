@@ -90,12 +90,27 @@ export const COARSE_POINTER = typeof matchMedia === 'function' && matchMedia('(p
 export const DEFAULT_GRAPHICS = COARSE_POINTER ? 'Medium' : 'High'
 export const MOBILE_GRAPHICS_CAP = { dpr: 1.5, particles: 0.7, lod: 260 }
 
-// The preset to render with on this device.
+// The preset to render with on this device. name: a key of GRAPHICS_PRESETS.
 export function graphicsPreset(name) {
-  const p = GRAPHICS_PRESETS[name] ?? GRAPHICS_PRESETS[DEFAULT_GRAPHICS]
+  const p = GRAPHICS_PRESETS[name]
   if (!COARSE_POINTER) return p
   const cap = MOBILE_GRAPHICS_CAP
   return { ...p, dpr: Math.min(p.dpr, cap.dpr), bloom: false, particles: Math.min(p.particles, cap.particles), lod: Math.min(p.lod, cap.lod) }
+}
+
+// Automatic quality (quality.js): the chosen preset is the best it gives, this is how it backs off.
+export const AUTO_QUALITY = {
+  scales: [1, 0.85, 0.72, 0.6], // share of the preset's resolution, tried before any effect goes
+  minDpr: 0.7, // never blurrier than this many pixels per CSS pixel
+  window: 1, // s of frames judged together
+  slowFps: 55, // below this for slowWindows windows in a row: one level down
+  slowWindows: 2,
+  fastFps: 58, // above this for upAfter s: one level up
+  upAfter: 12,
+  upAfterMax: 180, // each step up that had to be taken back doubles the wait, up to this
+  helped: 0.92, // all levels together must cut the frame time to this share, or it was not the graphics
+  rest: 120, // s to leave it alone then
+  stall: 250, // ms: longer frames are not counted
 }
 
 // --- Bloxity (bloxity.js, avatar/) -------------------------------------------------
