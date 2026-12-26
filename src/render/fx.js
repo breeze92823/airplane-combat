@@ -1,10 +1,10 @@
-// Every short-lived effect, from fixed pools: nothing is allocated while flying.
+// Every short-lived effect, from fixed pools: nothing is allocated while flying. The particles
+// themselves are in particles.js.
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
-  Quaternion, TorusGeometry, Vector3,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, ShaderMaterial, TorusGeometry, Vector3,
 } from 'three'
+import { KIND, Particles } from './particles.js'
 
-const PUFFS = 520
 const TRACERS = 160
 const RINGS = 8
 const TRAIL_POINTS = 26
@@ -20,18 +20,10 @@ const v = new Vector3()
 const rnd = (k) => (Math.random() - 0.5) * 2 * k
 
 export class Fx {
-  constructor(scene) {
+  // most: particles alive at once. sun: direction towards it.
+  constructor(scene, most, sun) {
     this.density = 1
-    // Puffs: smoke, fire, debris and spray. Light on top, dark below, so they need no lighting.
-    const ball = new IcosahedronGeometry(1, 1)
-    const shade = new Float32Array(ball.attributes.position.count * 3)
-    for (let i = 0; i < ball.attributes.position.count; i++) shade.fill(0.72 + (ball.attributes.position.getY(i) + 1) * 0.16, i * 3, i * 3 + 3)
-    ball.setAttribute('color', new BufferAttribute(shade, 3))
-    this.puffs = new InstancedMesh(ball, new MeshBasicMaterial({ vertexColors: true }), PUFFS)
-    this.puffs.setColorAt(0, c.set('#fff')) // creates the colour buffer
-    this.puffs.instanceColor.setUsage(DynamicDrawUsage)
-    this.puff = Array.from({ length: PUFFS }, () => ({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, from: 1, to: 1, fall: 0, drag: 0, r: 1, g: 1, b: 1, r2: 1, g2: 1, b2: 1 }))
-    this.nextPuff = 0
+    this.bits = new Particles(scene, most, sun)
 
     this.tracers = new InstancedMesh(new BoxGeometry(0.5, 0.5, 1), new MeshBasicMaterial({ color: new Color(3.2, 2.5, 0.9) }), TRACERS)
     this.tracer = Array.from({ length: TRACERS }, () => ({ on: false, x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, left: 0 }))
@@ -41,7 +33,7 @@ export class Fx {
     this.ring = Array.from({ length: RINGS }, () => ({ on: false, x: 0, y: 0, z: 0, age: 0 }))
     this.nextRing = 0
 
-    for (const mesh of [this.puffs, this.tracers, this.rings]) {
+    for (const mesh of [this.tracers, this.rings]) {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage)
       mesh.frustumCulled = false
       mesh.count = 0
@@ -53,49 +45,50 @@ export class Fx {
   // Shows one invisible (zero-size) copy of every effect, so its shader is compiled while loading and
   // not at the first explosion. The next update() hides them again.
   warm() {
+    this.bits.add(KIND.SMOKE, 0, -500, 0, 0, 0, 0, 0.1, 1, 1, SMOKE, SMOKE)
+    this.bits.update(0)
     m.makeScale(0, 0, 0)
-    for (const mesh of [this.puffs, this.tracers, this.rings]) {
+    for (const mesh of [this.tracers, this.rings]) {
       mesh.setMatrixAt(0, m)
       mesh.count = 1
       mesh.visible = true
     }
   }
 
-  spawnPuff(x, y, z, vx, vy, vz, life, from, to, color, color2, fall = 0, drag = 1.5) {
-    const o = this.puff[this.nextPuff]
-    this.nextPuff = (this.nextPuff + 1) % PUFFS
-    o.on = true
-    o.x = x
-    o.y = y
-    o.z = z
-    o.vx = vx
-    o.vy = vy
-    o.vz = vz
-    o.age = 0
-    o.life = life
-    o.from = from
-    o.to = to
-    o.fall = fall
-    o.drag = drag
-    o.r = color[0]
-    o.g = color[1]
-    o.b = color[2]
-    o.r2 = color2[0]
-    o.g2 = color2[1]
-    o.b2 = color2[2]
+  // n of something, fewer on lighter presets.
+  many(n) {
+    return Math.max(1, Math.round(n * this.density))
   }
 
-  explosion(x, y, z, size = 1, paint = PAINT_GREY) {
-    const n = (k) => Math.max(1, Math.round(k * this.density))
-    this.spawnPuff(x, y, z, 0, 0, 0, 0.16, 9 * size, 21 * size, FLASH, FLASH)
-    for (let i = 0; i < n(18 * size); i++) {
-      this.spawnPuff(x + rnd(3), y + rnd(3), z + rnd(3), rnd(46 * size), rnd(46 * size) + 8, rnd(46 * size), 0.45 + Math.random() * 0.5, 5.5 * size, 1, FIRE, EMBER, 0, 2.6)
+  // land: height of the ground or water below. wet: it is water.
+  explosion(x, y, z, size = 1, land = -1e9, wet = true) {
+    const b = this.bits
+    b.add(KIND.GLOW, x, y, z, 0, 0, 0, 0.22, 26 * size, 46 * size, FLASH, FLASH)
+    b.add(KIND.GLOW, x, y, z, 0, 0, 0, 0.7, 34 * size, 20 * size, WARM, WARM)
+    for (let i = this.many(13 * size); i > 0; i--) {
+      b.add(KIND.FIRE, x + rnd(3), y + rnd(3), z + rnd(3), rnd(40 * size), rnd(36 * size) + 8, rnd(40 * size), 0.7 + Math.random() * 0.8, 4 * size, 13 * size, FIRE, EMBER, -7, 2.8, Math.random() * 0.08)
     }
-    for (let i = 0; i < n(16 * size); i++) {
-      this.spawnPuff(x + rnd(5), y + rnd(5), z + rnd(5), rnd(24 * size), rnd(18 * size) + 10, rnd(24 * size), 1.1 + Math.random() * 1.1, 4 * size, 8.5 * size, SMOKE_DARK, SMOKE, -5, 1.8)
+    for (let i = this.many(9 * size); i > 0; i--) {
+      b.add(KIND.SMOKE, x + rnd(6), y + rnd(5), z + rnd(6), rnd(16 * size), rnd(12 * size) + 9, rnd(16 * size), 1.9 + Math.random() * 1.5, 6 * size, 19 * size, SMOKE_DARK, SMOKE, -5, 1.5, 0.12 + Math.random() * 0.3)
     }
-    for (let i = 0; i < n(12 * size); i++) {
-      this.spawnPuff(x, y, z, rnd(85), rnd(60) + 28, rnd(85), 1.2 + Math.random() * 0.8, 1.4, 0.5, paint, paint, 62, 0.4)
+    for (let i = this.many(30 * size); i > 0; i--) {
+      b.add(KIND.SPARK, x, y, z, rnd(150), rnd(130) + 25, rnd(150), 0.5 + Math.random() * 0.7, 0.55, 0.3, SPARK, EMBER, 45, 1.3)
+    }
+    for (let i = this.many(12 * size); i > 0; i--) {
+      const vx = rnd(85), vy = rnd(55) + 32, vz = rnd(85)
+      b.add(KIND.CHIP, x, y, z, vx, vy, vz, 1.4 + Math.random(), 1.1, 0.7, PAINT_GREY, SMOKE_DARK, 55, 0.35)
+      // Some of them burn and drag smoke behind.
+      if (i % 4 === 0) for (let k = 1; k < 7; k++) {
+        const t = k * 0.09
+        b.add(KIND.SMOKE, x + vx * t, y + vy * t - 27 * t * t, z + vz * t, rnd(2), 3, rnd(2), 0.8, 0.8, 2.6, SMOKE_DARK, SMOKE, 0, 1, t)
+      }
+    }
+    if (y - land < 30) {
+      // Close to the ground: a ring of dust, or a column of water.
+      for (let i = this.many(wet ? 22 : 16); i > 0; i--) {
+        const a = Math.random() * 6.3, k = wet ? 8 + Math.random() * 12 : 34 + Math.random() * 16
+        b.add(KIND.SMOKE, x + Math.cos(a) * 4, land + 1, z + Math.sin(a) * 4, Math.cos(a) * k, wet ? 30 + Math.random() * 34 : 4 + Math.random() * 8, Math.sin(a) * k, 1.2 + Math.random() * 0.8, 3, wet ? 7 : 13, wet ? SPRAY : DUST, wet ? SPRAY : DUST, wet ? 42 : 0, wet ? 0.6 : 1.8)
+      }
     }
     const r = this.ring[this.nextRing]
     this.nextRing = (this.nextRing + 1) % RINGS
@@ -107,16 +100,39 @@ export class Fx {
     r.size = size
   }
 
+  // Behind a damaged jet (dark) or a missile.
   smoke(x, y, z, dark) {
     if (Math.random() > this.density) return
-    this.spawnPuff(x + rnd(0.4), y + rnd(0.4), z + rnd(0.4), rnd(3), rnd(3) + 2, rnd(3), dark ? 0.9 : 0.75, dark ? 1.3 : 0.9, dark ? 4 : 2.8, dark ? SMOKE_DARK : SMOKE_WHITE, dark ? SMOKE : SMOKE_WHITE)
+    const b = this.bits
+    b.add(KIND.SMOKE, x + rnd(0.4), y + rnd(0.4), z + rnd(0.4), rnd(3), rnd(3) + 2, rnd(3), dark ? 1.4 : 1.1, dark ? 3.1 : 3.4, dark ? 7.5 : 6, dark ? SMOKE_DARK : SMOKE_WHITE, dark ? SMOKE : SMOKE_WHITE)
+    if (dark && Math.random() < 0.3) b.add(KIND.SPARK, x, y, z, rnd(14), rnd(14), rnd(14), 0.4, 0.4, 0.2, SPARK, EMBER, 20, 1)
+    else if (!dark) b.add(KIND.GLOW, x, y, z, 0, 0, 0, 0.09, 3, 1.5, WARM, WARM)
   }
+  // Water thrown up behind a jet that skims the sea; ground: how high above it, m.
   spray(x, z, vx, vz) {
+    for (let i = this.many(3); i > 0; i--) {
+      this.bits.add(KIND.SMOKE, x + rnd(3.5), 1.2, z + rnd(3.5), vx * 0.3 + rnd(8), 10 + Math.random() * 15, vz * 0.3 + rnd(8), 0.7 + Math.random() * 0.4, 1, 3.8, SPRAY, SPRAY, 34, 1)
+    }
+    if (Math.random() < this.density) this.bits.add(KIND.CHIP, x + rnd(3), 1, z + rnd(3), vx * 0.35 + rnd(12), 16 + Math.random() * 16, vz * 0.35 + rnd(12), 0.8, 0.28, 0.2, SPRAY, SPRAY, 42, 0.4)
+  }
+  dust(x, y, z, vx, vz, grass) {
     if (Math.random() > this.density) return
-    this.spawnPuff(x + rnd(3), 0.5, z + rnd(3), vx * 0.25 + rnd(7), 12 + Math.random() * 12, vz * 0.25 + rnd(7), 0.7, 0.9, 2.3, SPRAY, SPRAY, 38, 1)
+    const c = grass ? LEAF : DUST
+    this.bits.add(KIND.SMOKE, x + rnd(5), y + 1, z + rnd(5), vx * 0.18 + rnd(6), 4 + Math.random() * 7, vz * 0.18 + rnd(6), 1.2, 2, 8, DUST, DUST, 0, 1.4)
+    if (grass) for (let i = 0; i < 2; i++) this.bits.add(KIND.CHIP, x + rnd(5), y + 1, z + rnd(5), vx * 0.25 + rnd(10), 10 + Math.random() * 14, vz * 0.25 + rnd(10), 1.5, 0.45, 0.35, c, c, 14, 1.4)
   }
   volcano(o) {
-    this.spawnPuff(o.x + rnd(40), o.y, o.z + rnd(40), 8 + rnd(4), 34 + Math.random() * 10, rnd(4), 8, 20, 62, ASH, ASH2, -1, 0.12)
+    const b = this.bits
+    b.add(KIND.SMOKE, o.x + rnd(40), o.y, o.z + rnd(40), 9 + rnd(4), 34 + Math.random() * 10, rnd(4), 9, 26, 105, ASH, ASH2, -1, 0.12)
+    b.add(KIND.GLOW, o.x + rnd(30), o.y + 8, o.z + rnd(30), 0, 0, 0, 1.6, 90, 60, LAVA, LAVA)
+    for (let i = this.many(3); i > 0; i--) b.add(KIND.SPARK, o.x + rnd(40), o.y, o.z + rnd(40), rnd(26), 50 + Math.random() * 60, rnd(26), 2.2, 1.6, 0.8, SPARK, EMBER, 38, 0.2)
+  }
+  // A burst of lava. strength 0..1.
+  erupt(o, strength) {
+    const b = this.bits
+    for (let i = this.many(10); i > 0; i--) b.add(KIND.SPARK, o.x + rnd(45), o.y, o.z + rnd(45), rnd(75), (90 + Math.random() * 110) * strength, rnd(75), 3.4, 3.4, 1.4, SPARK, EMBER, 42, 0.12)
+    b.add(KIND.FIRE, o.x + rnd(35), o.y, o.z + rnd(35), rnd(20), 60 + Math.random() * 40, rnd(20), 2.6, 18, 60, FIRE, EMBER, -4, 0.5)
+    b.add(KIND.SMOKE, o.x + rnd(35), o.y + 20, o.z + rnd(35), rnd(16), 55 + Math.random() * 25, rnd(16), 8, 36, 150, SMOKE_DARK, ASH2, -1, 0.2, 0.3)
   }
   flares(pose, fx, fy, fz) {
     for (let i = 0; i < 12; i++) {
@@ -124,11 +140,25 @@ export class Fx {
       const cos = Math.cos(pose.yaw)
       const sin = Math.sin(pose.yaw)
       const out = side * (18 + i * 5)
-      this.spawnPuff(pose.x, pose.y - 1, pose.z, fx * 55 + cos * out, fy * 55 - 6 + rnd(9), fz * 55 - sin * out, 1.3 + Math.random() * 0.5, 2.1, 0.8, FLARE, FLARE, 22, 0.7)
+      const vx = fx * 55 + cos * out, vy = fy * 55 - 6 + rnd(9), vz = fz * 55 - sin * out
+      const life = 1.4 + Math.random() * 0.5
+      this.bits.add(KIND.GLOW, pose.x, pose.y - 1, pose.z, vx, vy, vz, life, 6.5, 2.5, FLARE, WARM, 22, 0.7)
+      for (let k = 1; k < 2 + 7 * this.density; k++) {
+        const t = k * 0.13, slow = (1 - Math.exp(-0.7 * t)) / 0.7
+        this.bits.add(KIND.SMOKE, pose.x + vx * slow, pose.y - 1 + vy * slow - (22 * (t - slow)) / 0.7, pose.z + vz * slow, rnd(2), 1, rnd(2), 1.1, 0.7, 3, SMOKE_WHITE, SMOKE_WHITE, 0, 1, t)
+      }
     }
   }
+  // Where a bullet hits.
   spark(x, y, z) {
-    for (let i = 0; i < 4; i++) this.spawnPuff(x + rnd(2), y + rnd(2), z + rnd(2), rnd(34), rnd(34), rnd(34), 0.22, 1.5, 0.2, FLARE, EMBER)
+    this.bits.add(KIND.GLOW, x, y, z, 0, 0, 0, 0.1, 6, 3, FLASH, WARM)
+    for (let i = this.many(9); i > 0; i--) this.bits.add(KIND.SPARK, x + rnd(2), y + rnd(2), z + rnd(2), rnd(75), rnd(75), rnd(75), 0.3 + Math.random() * 0.2, 0.4, 0.2, SPARK, EMBER, 30, 1)
+    if (Math.random() < 0.5) this.bits.add(KIND.CHIP, x, y, z, rnd(30), rnd(30) + 10, rnd(30), 1, 0.5, 0.3, PAINT_GREY, SMOKE_DARK, 45, 0.4)
+  }
+  // Vapor for devices that do not march it (vapor.js): a wisp off a wing.
+  wisp(x, y, z, vx, vy, vz, strength) {
+    if (Math.random() > this.density * strength) return
+    this.bits.add(KIND.SMOKE, x + rnd(0.8), y + 0.4, z + rnd(0.8), vx, vy, vz, 0.32, 1.1, 2.4, SPRAY, SPRAY, 0, 1.5)
   }
   shoot(x, y, z, dx, dy, dz) {
     const t = this.tracer[this.nextTracer]
@@ -141,36 +171,12 @@ export class Fx {
     t.dy = dy
     t.dz = dz
     t.left = 0.72
+    this.bits.add(KIND.GLOW, x, y, z, dx * 90, dy * 90, dz * 90, 0.055, 3.4, 2, FLASH, WARM)
   }
 
   update(dt, camera) {
+    this.bits.update(dt)
     let n = 0
-    for (const o of this.puff) {
-      if (!o.on) continue
-      o.age += dt
-      if (o.age >= o.life) {
-        o.on = false
-        continue
-      }
-      const t = o.age / o.life
-      const keep = Math.max(0, 1 - o.drag * dt)
-      o.vx *= keep
-      o.vy = o.vy * keep - o.fall * dt
-      o.vz *= keep
-      o.x += o.vx * dt
-      o.y += o.vy * dt
-      o.z += o.vz * dt
-      // Grow, then shrink away: solid puffs vanish without transparency.
-      const size = (o.from + (o.to - o.from) * Math.sqrt(t)) * (t > 0.65 ? (1 - t) / 0.35 : 1)
-      m.makeScale(size, size, size)
-      m.setPosition(o.x, o.y, o.z)
-      this.puffs.setMatrixAt(n, m)
-      this.puffs.setColorAt(n++, c.setRGB(o.r + (o.r2 - o.r) * t, o.g + (o.g2 - o.g) * t, o.b + (o.b2 - o.b) * t))
-    }
-    done(this.puffs, n)
-    this.puffs.instanceColor.needsUpdate = true
-
-    n = 0
     for (const t of this.tracer) {
       if (!t.on) continue
       t.left -= dt
@@ -211,15 +217,20 @@ function done(mesh, n) {
 }
 
 const FLASH = [4, 3.6, 2.6]
+const WARM = [1.5, 0.75, 0.25]
+const LAVA = [0.75, 0.16, 0.03]
 const FIRE = [3.2, 1.5, 0.3]
-const EMBER = [0.9, 0.22, 0.06]
-const FLARE = [3.4, 2.8, 1.5]
-const SMOKE_DARK = [0.16, 0.16, 0.2]
-const SMOKE = [0.5, 0.52, 0.58]
-const SMOKE_WHITE = [0.92, 0.95, 1]
+const SPARK = [4.2, 2.6, 0.8]
+const EMBER = [1.6, 0.35, 0.06]
+const FLARE = [4, 3.3, 2]
+const SMOKE_DARK = [0.13, 0.13, 0.16]
+const SMOKE = [0.42, 0.43, 0.48]
+const SMOKE_WHITE = [0.95, 0.97, 1]
 const SPRAY = [0.95, 1, 1]
-const ASH = [0.36, 0.3, 0.36]
-const ASH2 = [0.68, 0.66, 0.72]
+const DUST = [0.85, 0.72, 0.5]
+const LEAF = [0.35, 0.68, 0.24]
+const ASH = [0.3, 0.26, 0.3]
+const ASH2 = [0.6, 0.58, 0.64]
 const PAINT_GREY = [0.5, 0.52, 0.6]
 
 // Contrails: ribbons that face the camera, all in one mesh.
@@ -244,7 +255,32 @@ class Trails {
     g.setAttribute('position', this.pos)
     g.setAttribute('color', this.col)
     g.setIndex(index)
-    const mesh = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: 2 }))
+    const side = new Float32Array(verts)
+    for (let i = 0; i < verts; i++) side[i] = i % 2 ? 1 : -1
+    g.setAttribute('side', new BufferAttribute(side, 1))
+    const mesh = new Mesh(g, new ShaderMaterial({
+      transparent: true, depthWrite: false, side: 2,
+      vertexShader: /* glsl */ `
+        attribute vec4 color;
+        attribute float side;
+        varying vec4 vColor;
+        varying float vSide;
+        void main() {
+          vColor = color;
+          vSide = side;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec4 vColor;
+        varying float vSide;
+        void main() {
+          float a = vColor.a * (1.0 - vSide * vSide) * 1.35;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vColor.rgb, min(a, 1.0));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }))
     mesh.frustumCulled = false
     mesh.renderOrder = 1
     scene.add(mesh)

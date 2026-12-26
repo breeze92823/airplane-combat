@@ -44,7 +44,7 @@ setJetEnvironment(lighting.environment)
 const mapView = createMapView(scene, CORAL_ISLES, renderer, lighting.sun, !COARSE_POINTER, postfx.last)
 postfx.setClouds(mapView.clouds)
 const shadows = createShadows(scene, CORAL_ISLES, lighting.sun)
-const fx = new Fx(scene)
+const fx = new Fx(scene, COARSE_POINTER ? 1100 : 3200, lighting.sun)
 
 let game = null
 installInput(renderer.domElement, { showMenu: bloxity.showMenu })
@@ -108,7 +108,7 @@ const net = bench?.net ?? createNet(
   on,
   () => ({ name: bloxity.authState.user || bloxity.authState.guest ? bloxity.displayName() : 'Pilot', touch: inputState.touch }),
 )
-game = createGame({ scene, camera, map: CORAL_ISLES, mapView, fx, shadows, hud, touchUi, net, preset: () => preset, loadPilot: loadOwnPilot, drive: bench?.drive })
+game = createGame({ scene, camera, map: CORAL_ISLES, mapView, fx, shadows, sun: lighting.sun, rich: !COARSE_POINTER, hud, touchUi, net, preset: () => preset, loadPilot: loadOwnPilot, drive: bench?.drive })
 
 // One frame with everything that will ever be drawn, so no shader is left to compile in a fight.
 bloxity.loadingStep('Warming up the engines')

@@ -21,7 +21,7 @@ const MAX_MISSILES = 32
 const STREAK_NAMES = { 3: 'On fire!', 5: 'Unstoppable!', 8: 'Sky legend!', 12: 'GODLIKE!' }
 
 // drive: optional, fn(flight state, input) -> input, flies the own jet instead of the player.
-export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touchUi, net, preset, loadPilot, drive }) {
+export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich, hud, touchUi, net, preset, loadPilot, drive }) {
   const predictor = new Predictor()
   const clock = new TickClock()
   const cam = createFlightCamera(camera, map)
@@ -156,6 +156,11 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
     alive = m.alive
   }
 
+  function boom(x, y, z, size) {
+    const land = map.heightAt(x, z)
+    fx.explosion(x, y, z, size, Math.max(0, land), land < 0)
+  }
+
   function onEvent(type, d) {
     if (type === 'hit') {
       hud.hitMark()
@@ -169,7 +174,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
       hurtGlow = Math.min(1, hurtGlow + (d.weapon === 'missile' ? 0.9 : 0.35))
       cam.shake(d.weapon === 'missile' ? 1.2 : 0.4)
     } else if (type === 'boom') {
-      fx.explosion(d.x, d.y, d.z, 0.55)
+      boom(d.x, d.y, d.z, 0.55)
       play.explosion(d.x, d.y, d.z, 0.7)
     } else if (type === 'flare') {
       const p = pilots.get(d.id)
@@ -193,7 +198,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
   function onDown(d) {
     const victim = pilots.get(d.id)
     const at = own(d.id) ? pose : (victim?.shown && victim.pose) || d
-    fx.explosion(at.x, at.y, at.z, 1.25)
+    boom(at.x, at.y, at.z, 1.25)
     play.explosion(at.x, at.y, at.z, 1.3)
     if (victim) victim.gone = true
     const mine = own(d.by) || own(d.id) || victim?.leader === net.id
@@ -332,6 +337,14 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
     })
     p.view.root.updateMatrixWorld()
     shadows.add(o, p.dist, mine && preset().shadows)
+    const steam = p.dist < 500 && !ground ? p.view.steam(o, dt, time, camera, sun, rich && preset().bloom, p.dist, boosting) : 0
+    if (steam > 0.05 && smokeWait <= 0) {
+      forward(o.yaw, o.pitch, nose)
+      for (const side of [-4.5, 4.5]) {
+        TIP.set(side, 0.4, 3).applyMatrix4(p.view.root.matrixWorld)
+        fx.wisp(TIP.x, TIP.y, TIP.z, nose.x * o.speed * 0.8, nose.y * o.speed * 0.8, nose.z * o.speed * 0.8, steam)
+      }
+    }
     if (p.dist < 500) mapView.gust(o.x, o.y, o.z, o.speed)
     const load = clamp(Math.abs(mine ? o.bank : o.roll) * 0.6, 0, 0.5)
     p.trails.forEach((t, i) => {
@@ -345,6 +358,13 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
     if (overWater && o.y < 20 && smokeWait <= 0) {
       forward(o.yaw, 0, nose)
       fx.spray(o.x - nose.x * 6, o.z - nose.z * 6, nose.x * o.speed, nose.z * o.speed)
+    }
+    if (!overWater && o.y < 420 && smokeWait <= 0) {
+      const land = map.heightAt(o.x, o.z)
+      if (land > 0 && o.y - land < 22) {
+        forward(o.yaw, 0, nose)
+        fx.dust(o.x - nose.x * 8, land, o.z - nose.z * 8, nose.x * o.speed, nose.z * o.speed, land > 9 && land < 180)
+      }
     }
     if (p.hp < p.maxHp * 0.45 && smokeWait <= 0) {
       forward(o.yaw, o.pitch, nose)
