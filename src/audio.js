@@ -196,6 +196,7 @@ export const play = {
     tone('triangle', 1568, 1568, 0.07, 0.13, sfx, t)
     tone('triangle', 2093, 2093, 0.22, 0.13, sfx, t + 0.07)
   }),
+  step: guard(() => hiss('lowpass', 700, 180, 0.06, 0.12)),
   hurt: guard(() => {
     hiss('lowpass', 900, 200, 0.14, 0.4)
     tone('square', 120, 60, 0.1, 0.12)

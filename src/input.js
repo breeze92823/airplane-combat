@@ -12,6 +12,13 @@ export const inputState = {
   fire: false,
   scoreboard: false,
   parked: false, // on the runway: Space and the left button launch (set by game.js)
+  foot: false, // walking: the same controls move the player instead (set by game.js)
+  move: { x: 0, z: 0 }, // on foot: right, forward
+  look: { x: 0, y: 0 }, // rad the view was turned since the last frame
+  zoom: 0, // wheel notches
+  sprint: false,
+  jump: false,
+  action: false, // land / get out / get in was asked for
   touch: false, // the last thing used was a finger
 }
 
@@ -25,7 +32,7 @@ let offPitch = 0
 const held = new Set()
 const touch = { x: 0, y: 0, fire: false, boost: false, brake: false, stick: false }
 // One-shot actions wait here until a simulation step has carried them.
-const once = { missile: false, flare: false, launch: false, roll: 0 }
+const once = { missile: false, flare: false, launch: false, land: false, roll: 0 }
 let noLock = false // pointer lock refused: the cursor's place on screen steers instead
 let everLocked = false // until the first lock the cursor steers too: a newcomer flies before clicking
 let cursor = null
@@ -39,7 +46,15 @@ export const press = {
   missile: () => (once.missile = true),
   flare: () => (once.flare = true),
   launch: () => (once.launch = true),
+  land: () => (once.land = true),
+  action: () => (inputState.action = true),
+  jump: () => (inputState.jump = true),
   roll: (dir) => (once.roll = dir),
+}
+// A finger dragging the view, in px.
+export function dragLook(dx, dy) {
+  inputState.look.x += dx * CONTROLS.touchLook
+  inputState.look.y += dy * CONTROLS.touchLook
 }
 export function setTouch(values) {
   Object.assign(touch, values)
@@ -77,6 +92,7 @@ const curve = (v) => {
 // Once per frame. nose: the local jet's { yaw, pitch }.
 export function updateInput(dt, nose) {
   const key = (a, b) => (held.has(a) || held.has(b) ? 1 : 0)
+  if (inputState.foot) return walkInput(key)
   let x = (key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft')) * CONTROLS.keySteer
   let y = (key('ArrowUp') - key('ArrowDown')) * CONTROLS.keySteer
   if (touch.stick) {
@@ -119,6 +135,24 @@ export function updateInput(dt, nose) {
   inputState.fire = mouseFire || touch.fire
 }
 
+function walkInput(key) {
+  const s = inputState
+  s.move.x = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft')
+  s.move.z = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown')
+  s.sprint = !!key('ShiftLeft', 'ShiftRight')
+  if (touch.stick) {
+    const len = Math.hypot(touch.x, touch.y)
+    s.move.x = len > 0.12 ? touch.x : 0
+    s.move.z = len > 0.12 ? touch.y : 0
+    s.sprint = len > 0.93
+  }
+  s.look.x += mouseX * CONTROLS.mouse * sensitivity
+  s.look.y += mouseY * CONTROLS.mouse * sensitivity
+  mouseX = mouseY = 0
+  s.throttle = 0
+  s.fire = false
+}
+
 // The input message for one simulation step. autoFire: touch players shoot when on target.
 export function stepInput(autoFire, view) {
   let buttons = 0
@@ -126,8 +160,9 @@ export function stepInput(autoFire, view) {
   if (once.missile) buttons |= BTN.MISSILE
   if (once.flare) buttons |= BTN.FLARE
   if (once.launch) buttons |= BTN.LAUNCH
+  if (once.land) buttons |= BTN.LAND
   const roll = once.roll
-  once.missile = once.flare = once.launch = false
+  once.missile = once.flare = once.launch = once.land = false
   once.roll = 0
   return { seq: 0, aimYaw: inputState.aimYaw, aimPitch: inputState.aimPitch, throttle: inputState.throttle, roll, buttons, view }
 }
@@ -141,7 +176,9 @@ export function install(canvasEl, { showMenu }) {
     if (e.code === 'Escape') return showMenu() // while the mouse is locked, Esc only frees it
     held.add(e.code)
     inputState.touch = false
-    if (e.code === 'Space' && inputState.parked) press.launch()
+    if (e.code === 'KeyG') press.action()
+    else if (e.code === 'Space' && inputState.foot) press.jump()
+    else if (e.code === 'Space' && inputState.parked) press.launch()
     else if (e.code === 'KeyE') press.missile()
     else if (e.code === 'KeyF' || e.code === 'Space') press.flare()
     else if (e.code === 'Tab') inputState.scoreboard = true
@@ -162,6 +199,7 @@ export function install(canvasEl, { showMenu }) {
     if (e.target !== canvas) return
     if (!isLocked()) requestLock()
     if (!canAim()) return // the first click only takes the mouse
+    if (inputState.foot) return
     if (e.button === 0 && inputState.parked) return press.launch()
     if (e.button === 0) mouseFire = true
     if (e.button === 2) press.missile()
@@ -171,7 +209,8 @@ export function install(canvasEl, { showMenu }) {
   })
   window.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return
-    if (isLocked()) {
+    // On foot, without the lock, dragging turns the view.
+    if (isLocked() || (inputState.foot && e.buttons)) {
       mouseX += e.movementX || 0
       mouseY += e.movementY || 0
     } else {
@@ -191,6 +230,9 @@ export function install(canvasEl, { showMenu }) {
       unlockedAt = performance.now()
     }
   })
+  window.addEventListener('wheel', (e) => {
+    if (inputState.foot) inputState.zoom += Math.sign(e.deltaY)
+  }, { passive: true })
   window.addEventListener('contextmenu', (e) => e.preventDefault())
   window.addEventListener('blur', () => {
     held.clear()

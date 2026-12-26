@@ -1,58 +1,33 @@
-// Settings of the walking player, parked with the rest of src/deck/ until the carrier deck (Phase 4).
-import { PLAYER_DIMS } from '../config.js'
-export { PLAYER_DIMS }
-
-export const SPAWN = { x: 0, y: 0.05, z: 0 }
-export const SPAWN_FACING = Math.PI // yaw the character faces on spawn (PI = toward -Z)
-
-// --- Player modes (modes.js) -------------------------------------------------
-// 'character' = third-person chase cam with the avatar on screen.
-// 'player' = first-person, the camera is the player's eyes and the avatar is hidden.
-export const MODES = ['character', 'player']
-export const START_MODE = 'character'
-
-// --- Physics (physics.js, player.js) ------------------------------------------
-export const PHYSICS = {
-  gravity: -22, // m/s^2 for dynamic bodies and the player
-  fixedStep: 1 / 60, // s per physics tick; rendering interpolates between ticks
-  maxSubSteps: 5, // a long frame never runs more ticks than this
-  walkSpeed: 8, // m/s
-  sprintSpeed: 14, // m/s with Shift held
-  accel: 70, // m/s^2 toward the target velocity on the ground
-  airAccel: 22, // m/s^2 steering while airborne
-  decel: 60, // m/s^2 when no key is held
-  turnSpeed: 12, // rad/s the body turns toward its heading
-  jumpSpeed: 8.5, // m/s
-  coyoteTime: 0.1, // s after leaving a ledge a jump still counts
+// Settings of the player on foot (deck/). Lengths fit the avatar at the cockpit's scale: about 3 m tall.
+export const WALK = {
+  speed: 11, // m/s
+  sprint: 19,
+  accel: 95, // m/s^2
+  decel: 85,
+  airAccel: 32,
+  turn: 12, // rad/s
+  gravity: 32, // m/s^2
+  jumpSpeed: 12.5, // m/s
+  coyote: 0.1, // s after leaving a ledge a jump still counts
   jumpBuffer: 0.12, // s a jump pressed before landing is remembered
-  stepHeight: 0.45, // m autostep
-  maxSlope: 50, // degrees the player can walk up
-  snapToGround: 0.4, // m the controller stays glued to downward steps and slopes
-  pushMass: 80, // kg the character weighs when shoving crates
-  killY: -6, // sank this far: respawn
+  step: 0.6, // m it walks up
+  radius: 0.9,
+  height: 3,
+  reach: 15, // m from the jet's middle: near enough to get in
+  stride: 3.6, // m per footstep sound
 }
 
-// --- Camera (camera.js) -------------------------------------------------------
-export const CAMERA = {
-  fov: 70,
-  near: 0.1,
-  far: 1200,
-  startPitch: 0.14, // radians above the horizon (low chase cam)
-  minPitch: -0.35,
-  maxPitch: 1.25,
-  firstPersonPitch: 1.45, // |pitch| limit looking up/down in player mode
-  eyeHeight: 0.92, // eye height as a fraction of player height (player mode)
-  distance: 12.4, // resting boom length, m
-  minDistance: 2.5, // wheel in past this enters player mode
-  maxDistance: 26,
-  followLerp: 14, // 1/s: the one smoothing stage, on the point the camera follows
-  targetHeight: 1.2, // look-at point as a fraction of player height
-  lookSensitivity: 0.0026, // rad per pixel of mouse movement
-  zoomStep: 0.9, // m per wheel notch
-  zoomEase: 12, // 1/s the zoom glides to its target
-  speedFov: 6, // degrees the FOV widens at sprint speed
-  speedEase: 3, // 1/s the speed framing eases in and out
-  clearEase: 6, // 1/s the boom eases back out once a wall stops blocking it
+// The camera on foot: orbits the player.
+export const ORBIT = {
+  fov: 66,
+  distance: 13, // m
+  min: 5,
+  max: 30,
+  pitch: 0.24, // rad above the horizon
+  minPitch: -0.2,
+  maxPitch: 1.3,
+  zoomStep: 1.4, // m per wheel notch
+  follow: 1.8, // 1/s it swings in behind a walker who does not turn the view
 }
 
 // Procedural animation (avatar/animator.js), ported from Clean Leaves for Loot.
