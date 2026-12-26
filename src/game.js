@@ -9,7 +9,7 @@ import { createLife } from './render/life.js'
 import { erupting } from './shared/targets.js'
 import { createWalk } from './deck/walker.js'
 import { JetView, missileGeometry, missileMaterial } from './render/jet.js'
-import { play, updateAudio } from './audio.js'
+import { play, updateAudio } from './audio/audio.js'
 import { gunDirection, pickAssist } from './shared/combat.js'
 import { baseDistance } from './shared/map.js'
 import { isBoosting } from './shared/flight.js'
@@ -41,6 +41,10 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
   const jets = [] // places of the jets close enough to startle birds
   const busy = map.bases.map(() => 0) // what the crew of each base has to do
   let quake = 0
+  // For the sound: what is below, and how the own jet flies.
+  const heard = { height: 0, land: false }
+  const ownSound = { speed: 0, boosting: false, pull: 0, vx: 0, vy: 0, vz: 0 }
+  let boomed = false
   const dummy = new Object3D()
   dummy.rotation.order = 'YXZ'
 
@@ -599,7 +603,24 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
 
     sounds(dt)
     fight = Math.max(0, fight - dt)
-    updateAudio(camera, alive && !walk.on ? { speed: s.speed, boosting: wasBoosting } : null, fight > 0 || (me?.warn && alive) ? 1 : closest < 500 && alive ? 0.45 : 0)
+    const below = map.heightAt(camera.position.x, camera.position.z)
+    heard.height = camera.position.y - Math.max(0, below)
+    heard.land = below > 0
+    let flight = null
+    if (alive && !walk.on) {
+      flight = ownSound
+      forward(pose.yaw, pose.pitch, nose)
+      flight.speed = s.speed
+      flight.boosting = wasBoosting
+      flight.vx = nose.x * s.speed
+      flight.vy = nose.y * s.speed
+      flight.vz = nose.z * s.speed
+      const view = pilots.get(net.id)?.view
+      flight.pull = view?.pull ?? 0
+      if (view?.cone > 1 && !boomed) play.sonic()
+      boomed = view?.cone > 0
+    }
+    updateAudio(camera, flight, fight > 0 || (me?.warn && alive) ? 1 : closest < 500 && alive ? 0.45 : 0, heard, jets, pose)
     fx.update(fxDt, camera)
     if (alive) mapView.clouds.pierce(pose, dt)
     const serverTime = renderTick * STEP

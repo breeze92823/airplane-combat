@@ -77,3 +77,7 @@ High 915x1069: 60 fps in all scenes, GPU 10.3-11.6 ms, at most 93 draws and 117k
 ## V12 interaction, 2026-12-27
 
 High 915x1069: GPU 11.4-12.6 ms, at most 100 draws and 124k triangles. Medium 375x812: GPU 2.4-2.5 ms, at most 77 draws and 84k triangles. Both ran at 57 fps because the browser itself only refreshed at 55.6-57 that evening (measured on an empty page).
+
+## V13 sound, 2026-12-27
+
+High 915x1069 with sound on, whole benchmark: loudest sample 0.58 of 1, never clipped, at most 12 of 32 voices busy, CPU 3.0-3.4 ms per frame (V12 without sound: 2.9-3.3).

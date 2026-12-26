@@ -4,7 +4,7 @@ import * as bloxity from './bloxity.js'
 import { CHASE, COARSE_POINTER, GRAPHICS_PRESETS, graphicsPreset, SKY, VIEW } from './config.js'
 import { install as installInput, inputState, press, requestLock, setSensitivity } from './input.js'
 import { installTouch } from './touch.js'
-import { installAudio, setVolume } from './audio.js'
+import { installAudio, meter, setVolume } from './audio/audio.js'
 import { createLighting } from './lighting.js'
 import { createPostFx } from './postfx.js'
 import { createGovernor, qualityLevels } from './quality.js'
@@ -210,5 +210,5 @@ if (import.meta.env.DEV) {
     postfx.render()
     return [renderer.info.render.triangles, renderer.info.render.calls]
   }
-  window.__game = { game, mapView, net, renderer, scene, camera, hud, fx, inputState, applySetting, cam, get governor() { return governor } }
+  window.__game = { game, mapView, net, renderer, scene, camera, hud, fx, inputState, applySetting, cam, meter, get governor() { return governor } }
 }

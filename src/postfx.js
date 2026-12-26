@@ -125,7 +125,7 @@ export function createPostFx(renderer, scene, camera, sun) {
       if (haze.w > 0.0) {
         // Hot air bends the light behind the engines.
         vec2 d = (vUv - haze.xy) * vec2(aspect, 1.0) / haze.z;
-        uv += haze.w * exp(-dot(d, d) * 2.2) * vec2(sin(vUv.y * 260.0 + time * 31.0), cos(vUv.x * 210.0 + time * 27.0)) * 0.0016;
+        uv += haze.w * exp(-dot(d, d) * 2.2) * vec2(sin(vUv.y * 260.0 + time * 31.0), cos(vUv.x * 210.0 + time * 27.0)) * 0.0007;
       }
       vec3 c = texture2D(picture, uv).rgb + texture2D(glow, vUv).rgb * glowStrength;
       c += texture2D(streak, vUv).rgb * vec3(0.55, 0.78, 1.25) * streakStrength;

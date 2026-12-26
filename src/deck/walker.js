@@ -2,7 +2,7 @@
 // client knows: for the server the jet is simply parked, and nobody else gets close enough to see.
 import { Group, Vector3 } from 'three'
 import { inputState } from '../input.js'
-import { play } from '../audio.js'
+import { play } from '../audio/audio.js'
 import { PILOT_SCALE } from '../render/pilot.js'
 import { BASE_PADS, BASE_PARK, baseToWorld } from '../shared/map.js'
 import { BASE } from '../shared/tuning.js'

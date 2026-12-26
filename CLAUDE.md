@@ -37,7 +37,7 @@ Multiplayer arcade dogfighting for Bloxity. The build plan is `../FIGHTER_JET_PR
 - `shared/targets.js`: balloons, fuel tanks and cargo to shoot (Cash and points in `TARGET_KINDS`, back after 90 s). The server decides (`SkySim.hitTarget`), sends `pop`, and keeps one bit per target in `state.targets`. The aim assist takes jets first on both sides. `erupting(time)` runs the volcano by the server clock, for show.
 - `render/life.js`: the targets on screen, birds that scatter, the crew and hangar door of each base. HUD animations are in hud.css and all off with `prefers-reduced-motion`.
 - `hud.js` + `hud.css`: DOM panels + one canvas for markers. Kept out of Bloxity's reserved areas; nothing in the top-left.
-- `audio.js`: everything synthesised, calm + combat music layers. `flightCamera.js`: chase camera, honours `prefers-reduced-motion`.
+- `audio/`: `clip.js` writes samples, `bank.js` holds every sound (recipe, importance, how many at once, reach), `voices.js` decides who is heard (16 voices on touch devices, 32 otherwise), `audio.js` plays them: alarms and own hits on a bus that is never turned down, everything else steps back for big moments. Add a sound in `SOUNDS` and one line in `play`; never create nodes elsewhere. `__game.meter()` (dev) reads the output. `flightCamera.js`: chase camera, honours `prefers-reduced-motion`.
 - `deck/`: the player on foot, only in this client (for the server the jet is parked; other players do not see it). `physics.js` collision against `BASE_PARTS` and parked jets (no three.js, tested), `walker.js` avatar + orbit camera, `config.js` numbers and the animation of `avatar/animator.js`. `game.js` `act()` decides what the G key / blue button does: LAND, GET OUT, GET IN.
 
 ## Left for later phases
