@@ -340,7 +340,9 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
       fx.trails.feed(t, TIP.x, TIP.y, TIP.z, ground ? 0 : boosting ? 0.85 : 0.22 + load, fxDt)
     })
     if (p.dist > 1600 || ground) return
-    if (o.y < 20 && map.heightAt(o.x, o.z) < 0 && smokeWait <= 0) {
+    const overWater = o.y < 26 && map.heightAt(o.x, o.z) < 0
+    if (overWater) mapView.wake(p.id, o.x, o.z, o.yaw, clamp((26 - o.y) / 14, 0, 1), fxDt)
+    if (overWater && o.y < 20 && smokeWait <= 0) {
       forward(o.yaw, 0, nose)
       fx.spray(o.x - nose.x * 6, o.z - nose.z * 6, nose.x * o.speed, nose.z * o.speed)
     }

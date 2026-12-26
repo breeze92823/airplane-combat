@@ -41,7 +41,7 @@ const camera = new PerspectiveCamera(CHASE.fov, 1, VIEW.near, VIEW.far)
 const postfx = createPostFx(renderer, scene, camera)
 const lighting = createLighting(scene, renderer)
 setJetEnvironment(lighting.environment)
-const mapView = createMapView(scene, CORAL_ISLES, renderer, lighting.sun, !COARSE_POINTER)
+const mapView = createMapView(scene, CORAL_ISLES, renderer, lighting.sun, !COARSE_POINTER, postfx.last)
 const shadows = createShadows(scene, CORAL_ISLES, lighting.sun)
 const fx = new Fx(scene)
 

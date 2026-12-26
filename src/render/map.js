@@ -1,15 +1,14 @@
 // Draws a map from shared/map.js: land (terrain.js), rocks, palms, huts, stunt rings, sea and clouds.
 import {
-  CircleGeometry, Color, DataTexture, IcosahedronGeometry, InstancedMesh, LinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  Object3D, RGBAFormat, ShaderMaterial, TorusGeometry, UniformsLib, UniformsUtils,
+  CircleGeometry, Color, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, TorusGeometry,
 } from 'three'
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { SEA } from '../config.js'
 import { archPoints, GRID } from '../shared/map.js'
 import { mulberry32 } from '../shared/math.js'
 import { buildBases } from './base.js'
 import { Builder } from './builder.js'
 import { createFoliage } from './foliage.js'
+import { createOcean } from './ocean.js'
 import { createTerrain } from './terrain.js'
 
 const HALF = GRID.half
@@ -109,75 +108,6 @@ function buildRings(scene, map) {
   return mesh
 }
 
-function buildSea(scene, map) {
-  // How shallow the water is around the islands, baked once.
-  const N = 256
-  const data = new Uint8Array(N * N * 4)
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const h = map.heightAt(((i + 0.5) / N) * 2 * HALF - HALF, ((j + 0.5) / N) * 2 * HALF - HALF)
-      data[(j * N + i) * 4] = Math.max(0, Math.min(255, (1 + h / 40) * 255))
-      data[(j * N + i) * 4 + 3] = 255
-    }
-  }
-  const shoal = new DataTexture(data, N, N, RGBAFormat)
-  shoal.minFilter = shoal.magFilter = LinearFilter
-  shoal.needsUpdate = true
-  const material = new ShaderMaterial({
-    fog: true,
-    uniforms: {
-      ...UniformsUtils.clone(UniformsLib.fog),
-      shoal: { value: shoal }, time: { value: 0 },
-      deep: { value: C(SEA.deep) }, shallow: { value: C(SEA.shallow) }, foam: { value: C(SEA.foam) },
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vXZ;
-      #include <fog_pars_vertex>
-      void main() {
-        vXZ = position.xz;
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mvPosition;
-        #include <fog_vertex>
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D shoal;
-      uniform float time;
-      uniform vec3 deep, shallow, foam;
-      varying vec2 vXZ;
-      #include <common>
-      #include <fog_pars_fragment>
-      float cell(vec2 p) { // distance to the nearest of a few drifting points: toy-like caustics
-        vec2 i = floor(p), f = fract(p);
-        float d = 1.0;
-        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-          vec2 g = vec2(float(x), float(y));
-          float h = fract(sin(dot(i + g, vec2(127.1, 311.7))) * 43758.5453);
-          vec2 o = 0.5 + 0.38 * sin(time * 0.7 + 6.2831 * vec2(h, fract(h * 57.0)));
-          d = min(d, length(g + o - f));
-        }
-        return d;
-      }
-      void main() {
-        vec2 uv = vXZ / ${(HALF * 2).toFixed(1)} + 0.5;
-        float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-        float s = texture2D(shoal, uv).r * inside;
-        float near = 1.0 - smoothstep(500.0, 1700.0, vFogDepth);
-        float w = near > 0.0 ? cell(vXZ / 46.0) : 0.4;
-        vec3 col = mix(deep, shallow, smoothstep(0.05, 0.95, s));
-        col += (smoothstep(0.62, 0.95, w)) * near * (0.12 + s * 0.3);
-        float edge = smoothstep(0.9, 0.99, s + (w - 0.45) * 0.09 + sin(time * 1.1 + vXZ.x * 0.02) * 0.012);
-        col = mix(col, foam, edge * 0.85);
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        #include <fog_fragment>
-      }`,
-  })
-  const sea = new Mesh(new CircleGeometry(SEA.size, 64).rotateX(-Math.PI / 2), material)
-  scene.add(still(sea))
-  return material
-}
-
 function buildClouds(scene, map) {
   const puff = new IcosahedronGeometry(1, 1)
   const material = new MeshLambertMaterial({ color: '#ffffff', emissive: '#d3e4ff', emissiveIntensity: 0.62, flatShading: true })
@@ -210,15 +140,15 @@ function buildClouds(scene, map) {
   scene.add(still(mesh))
 }
 
-// sun: direction towards it. rich: relief on the ground, for stronger devices.
-export function createMapView(scene, map, renderer, sun, rich) {
+// sun: direction towards it. rich: the versions for stronger devices. last: postfx.js, the frame before.
+export function createMapView(scene, map, renderer, sun, rich, last) {
   const terrain = createTerrain(scene, map, sun, rich)
   buildRocks(scene, map, terrain.rock)
   buildBases(scene, map)
   buildHuts(scene, map)
   const foliage = createFoliage(scene, map, renderer, sun, terrain.light, rich)
   const rings = buildRings(scene, map)
-  const sea = buildSea(scene, map)
+  const ocean = createOcean(scene, map, sun, rich, last)
   buildClouds(scene, map)
   const v = map.islands.find((i) => i.kind === 'volcano')
   let vent = null
@@ -232,10 +162,11 @@ export function createMapView(scene, map, renderer, sun, rich) {
   return {
     vent, // where the volcano smokes
     gust: foliage.gust,
+    wake: ocean.wake,
     update(time, camera, detail) {
       terrain.update(camera, detail)
       foliage.update(time, camera, detail)
-      sea.uniforms.time.value = time % 1000
+      ocean.update(time, camera)
       rings.material.opacity = 0.42 + Math.sin(time * 2.4) * 0.16
     },
   }

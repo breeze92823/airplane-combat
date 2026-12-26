@@ -91,7 +91,8 @@ export function createShadows(scene, map, sun) {
       back.crossVectors(right, up)
       right.multiplyScalar(SIZE * Math.max(0.25, Math.abs(Math.cos(pose.roll))))
       back.multiplyScalar(SIZE * Math.max(0.4, Math.cos(pose.pitch)))
-      m.makeBasis(right, up, back).setPosition(x + up.x * 0.3, ground + 0.3, z + up.z * 0.3)
+      const lift = ground > 0 ? 0.3 : 1.3 // above the waves
+      m.makeBasis(right, up, back).setPosition(x + up.x * lift, ground + lift, z + up.z * lift)
       mesh.setMatrixAt(n, m)
       const k = clamp(height / REACH, 0, 1)
       look.setXY(n++, 0.5 * (1 - k) ** 1.5 * clamp((900 - dist) / 300, 0, 1), 0.5 + height * 0.05)

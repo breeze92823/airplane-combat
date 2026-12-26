@@ -89,7 +89,7 @@ export const GRAPHICS_PRESETS = {
 }
 
 // Bloom (postfx.js): only HDR-bright pixels glow (tracers, flames, explosions, lava).
-export const BLOOM = { strength: 0.55, radius: 0.4, threshold: 1.6 }
+export const BLOOM = { strength: 0.32, spread: 0.75, threshold: 1.6 }
 
 // Phones and tablets default to a lighter preset when the portal sends no value, and every preset
 // is capped there: bloom is a full-screen blur, and DPR 3 renders 9x the pixels.
