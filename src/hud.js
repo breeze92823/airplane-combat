@@ -15,7 +15,7 @@ const el = (tag, className, parent, text = '') => {
 }
 const v = new Vector3()
 
-export function createHud({ onScoreTap, onLaunch }) {
+export function createHud({ onScoreTap, onAction }) {
   const root = el('div', '', document.body)
   root.id = 'hud'
   const canvas = el('canvas', '', root)
@@ -61,14 +61,23 @@ export function createHud({ onScoreTap, onLaunch }) {
   const health = bar('health', true)
   const boost = bar('boost')
   // Outside #hud: it has to lie above the touch zones.
-  const launch = el('button', 'hud-launch', document.body, 'LAUNCH')
-  launch.type = 'button'
-  launch.hidden = true
-  el('small', '', launch, 'Space')
-  launch.addEventListener('pointerdown', (e) => {
-    e.preventDefault()
-    onLaunch(e)
-  })
+  const actions = el('div', 'hud-actions', document.body)
+  const bigButton = (kind, className, key) => {
+    const b = el('button', className, actions)
+    b.type = 'button'
+    b.hidden = true
+    const label = el('span', '', b)
+    el('small', '', b, key)
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault()
+      onAction(kind, e)
+    })
+    return { b, label }
+  }
+  // LAND, GET OUT and GET IN share one button and one key.
+  const action = bigButton('action', 'hud-launch second', 'G')
+  const launch = bigButton('launch', 'hud-launch', 'Space')
+  launch.label.textContent = 'LAUNCH'
   const hint = el('div', 'hud-hint gone', root)
   const card = el('div', 'hud-card', root)
   card.hidden = true
@@ -316,6 +325,13 @@ export function createHud({ onScoreTap, onLaunch }) {
         }
       }
 
+      if (f.jetMark) {
+        // On foot: the way back to the jet.
+        const p = project(camera, f.jetMark.x, f.jetMark.y, f.jetMark.z)
+        if (p.behind || p.x < 0 || p.x > w || p.y < 0 || p.y > h) edgeArrow(camera, f.jetMark, '#7dffa0', 11, 'Your jet')
+        else text(`Your jet  ${Math.round(f.jetMark.dist)} m`, p.x, p.y, small ? 12 : 14, '#7dffa0')
+      }
+
       if (f.alive && !f.ground) {
         // Nose marker, then the reticle where the guns point.
         const n = project(camera, f.nose.x, f.nose.y, f.nose.z)
@@ -375,7 +391,11 @@ export function createHud({ onScoreTap, onLaunch }) {
         wingChips[i].classList.toggle('off', wait > 0)
       })
       vitals.hidden = !f.alive || f.ground
-      launch.hidden = !f.parked
+      launch.b.hidden = !f.parked
+      action.b.hidden = !f.action
+      if (f.action) setText(action.label, f.action)
+      actions.classList.toggle('low', f.parked)
+      document.body.classList.toggle('acting', !!f.action && !f.parked)
       setBar(health, f.hp / HEALTH.max)
       setText(health.text, f.safe ? 'Home: safe, guns off' : f.protect > 0 ? `Shield ${Math.ceil(f.protect)}` : String(Math.ceil(f.hp)))
       health.b.classList.toggle('low', f.hp < 35)

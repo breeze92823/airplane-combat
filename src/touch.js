@@ -2,13 +2,14 @@
 // swipe on the right half for a barrel roll. Shown on touch devices and whenever a finger is used.
 import './touch.css'
 import { COARSE_POINTER, CONTROLS } from './config.js'
-import { inputState, press, setTouch } from './input.js'
+import { dragLook, inputState, press, setTouch } from './input.js'
 
 const ICON = {
   fire: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>',
   missile: '<svg viewBox="0 0 24 24"><path d="M14 4c3-1.5 5-1.5 6-1-.1 1.5-.5 3.5-1.5 6L10 17l-4-4 8-9Z"/><path d="m8 11-4 1 2 2M13 16l-1 4-2-2M5 19l-2 2"/></svg>',
   flare: '<svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></svg>',
   boost: '<svg viewBox="0 0 24 24"><path d="m6 12 6-6 6 6M6 18l6-6 6 6"/></svg>',
+  jump: '<svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6"/></svg>',
   brake: '<svg viewBox="0 0 24 24"><path d="m6 6 6 6 6-6M6 12l6 6 6-6"/></svg>',
 }
 
@@ -112,11 +113,20 @@ function installSwipe(zone) {
   })
   zone.addEventListener('pointermove', (e) => {
     if (e.pointerId !== id) return
+    if (inputState.foot) {
+      dragLook(e.clientX - x, e.clientY - y)
+      x = e.clientX
+      y = e.clientY
+      return
+    }
     const dx = e.clientX - x
     if (Math.abs(dx) < CONTROLS.swipe || Math.abs(dx) < Math.abs(e.clientY - y) * 1.3) return
     press.roll(dx > 0 ? 1 : -1)
     id = null // one roll per swipe
   })
+  const end = (e) => e.pointerId === id && (id = null)
+  zone.addEventListener('pointerup', end)
+  zone.addEventListener('pointercancel', end)
 }
 
 export function installTouch(canvas) {
@@ -135,7 +145,7 @@ export function installTouch(canvas) {
     button('boost', 'Boost', () => setTouch({ boost: true }), () => setTouch({ boost: false })),
     button('brake', 'Brake', () => setTouch({ brake: true }), () => setTouch({ brake: false })),
   )
-  root.append(left, right, cluster)
+  root.append(left, right, cluster, button('jump', 'Jump', press.jump))
   document.body.append(root)
 
   const show = (on) => {
@@ -155,8 +165,9 @@ export function installTouch(canvas) {
   const missileCount = missile.querySelector('i')
   const flareCount = flare.querySelector('i')
   return {
-    update({ missiles, locked, flare: wait, incoming, parked }) {
+    update({ missiles, locked, flare: wait, incoming, parked, foot }) {
       set(document.body, 'parked', parked)
+      set(document.body, 'foot', foot)
       const a = String(missiles)
       const b = wait > 0 ? String(Math.ceil(wait)) : ''
       if (missileCount.textContent !== a) missileCount.textContent = a

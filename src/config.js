@@ -60,6 +60,7 @@ export const CHASE = {
 // Input (input.js, touch.js).
 export const CONTROLS = {
   mouse: 0.0021, // rad of aim per pixel
+  touchLook: 0.0062, // rad of view per pixel of finger drag, on foot
   mouseLead: 0.95, // rad the aim may run ahead of the nose
   stickLead: 0.58, // rad of aim offset at full stick
   stickCurve: 1.6, // > 1 = finer near the centre

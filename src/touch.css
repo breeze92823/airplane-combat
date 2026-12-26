@@ -93,6 +93,7 @@
 .touch-btn.missile { right: calc(var(--big) + 6px); bottom: calc(var(--small) * 0.62); }
 .touch-btn.flare { right: calc(var(--big) + var(--small) + 12px); bottom: 0; }
 .touch-btn.boost { right: 0; bottom: calc(var(--big) + 8px); }
+.touch-btn.jump { display: none; right: calc(env(safe-area-inset-right, 0px) + var(--pad)); bottom: calc(env(safe-area-inset-bottom, 0px) + var(--pad)); width: var(--big); height: var(--big); }
 .touch-btn.brake { right: calc(var(--small) + 8px); bottom: calc(var(--big) + 8px); }
 .touch-btn.ready { background: #ff4d3d; box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.85), 0 0 22px #ff7a5c; }
 .touch-btn.alarm { background: #ffb700; animation: alarm 0.35s infinite alternate; }

@@ -3,7 +3,10 @@ import assert from 'node:assert'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { createFlight, packFlight, stepFlight } from '../src/shared/flight.js'
-import { CORAL_ISLES } from '../src/shared/map.js'
+import { BASE_PADS, BASE_PARK, CORAL_ISLES } from '../src/shared/map.js'
+import { BASE } from '../src/shared/tuning.js'
+import { WALK } from '../src/deck/config.js'
+import { createWalker, DECK_SOLIDS, jetSolids, sight, stepWalker } from '../src/deck/physics.js'
 import { Predictor } from '../src/net/predict.js'
 import { TickClock, Track } from '../src/net/interp.js'
 import { mulberry32 } from '../src/shared/math.js'
@@ -92,4 +95,48 @@ test('other jets move smoothly through jittery patches', () => {
     lastX = out.x
   }
   assert.ok(worst < 0.6, `worst frame-to-frame error ${worst.toFixed(2)} m`)
+})
+
+const solids = [...DECK_SOLIDS, ...jetSolids(BASE_PARK.x, BASE_PARK.z), ...BASE_PADS.flatMap((p) => jetSolids(p.x, p.z))]
+const inside = (w, b) => w.y < b.top - WALK.step && w.y + WALK.height > b.bottom && Math.abs(w.x - b.x) < b.w / 2 + WALK.radius - 1e-6 && Math.abs(w.z - b.z) < b.d / 2 + WALK.radius - 1e-6
+
+test('a walker never leaves the deck or ends up inside something', () => {
+  const rand = mulberry32(3)
+  for (let run = 0; run < 60; run++) {
+    const w = createWalker(BASE_PARK.x - 11, BASE_PARK.z - 2, 0)
+    let input = {}
+    for (let i = 0; i < 1800; i++) {
+      if (i % 45 === 0) {
+        const a = rand() * 7
+        input = { x: Math.sin(a), z: Math.cos(a), sprint: rand() < 0.6 }
+      }
+      stepWalker(w, { ...input, jump: rand() < 0.02 }, solids, 1 / 60)
+      assert.ok(Math.abs(w.x) < 55 && Math.abs(w.z) < 130 && w.y >= BASE.deck && w.y < 60, JSON.stringify(w))
+      // One step may leave a corner between two boxes; it must not stay stuck in there.
+      if (i % 45 === 44) for (const b of solids) assert.ok(!inside(w, b), `run ${run} step ${i} ${JSON.stringify([w, b])}`)
+    }
+  }
+})
+
+test('walking, sprinting, jumping and stopping', () => {
+  const w = createWalker(0, 20, 0)
+  const go = (n, input) => { for (let i = 0; i < n; i++) stepWalker(w, { x: 0, z: 0, ...input }, solids, 1 / 60) }
+  go(60, { z: -1 })
+  assert.ok(Math.abs(w.vz + WALK.speed) < 0.01 && w.grounded)
+  assert.ok(Math.abs(Math.abs(w.facing) - Math.PI) < 0.01, 'faces where it walks')
+  go(60, { z: -1, sprint: true })
+  assert.ok(Math.abs(w.vz + WALK.sprint) < 0.01)
+  go(30)
+  assert.equal(w.vz, 0)
+  go(1, { jump: true })
+  let top = 0
+  for (let i = 0; i < 90; i++) { go(1); top = Math.max(top, w.y - BASE.deck) }
+  assert.ok(top > 1.8 && top < 3 && w.grounded && w.y === BASE.deck, `${top}`)
+})
+
+test('the camera sees walls', () => {
+  const hangar = DECK_SOLIDS[0]
+  const eye = { x: hangar.x + hangar.w / 2 + 5, y: BASE.deck + 2, z: hangar.z }
+  assert.ok(Math.abs(sight(eye, { ...eye, x: eye.x - 10 }, DECK_SOLIDS) - 0.5) < 1e-9)
+  assert.equal(sight(eye, { ...eye, x: eye.x + 10 }, DECK_SOLIDS), 1)
 })

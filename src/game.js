@@ -5,6 +5,7 @@ import { createFlightCamera } from './flightCamera.js'
 import { Predictor } from './net/predict.js'
 import { TickClock, Track } from './net/interp.js'
 import { createBaseGuns } from './render/base.js'
+import { createWalk } from './deck/walker.js'
 import { JetView, missileGeometry, missileMaterial } from './render/jet.js'
 import { play, updateAudio } from './audio.js'
 import { gunDirection, pickAssist } from './shared/combat.js'
@@ -31,6 +32,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
   missileMesh.frustumCulled = false
   missileMesh.count = 0
   scene.add(missileMesh)
+  const walk = createWalk(scene) // the player on foot
   const baseGuns = createBaseGuns(scene, map, fx, play)
   const baseTargets = map.bases.map(() => [])
   const dummy = new Object3D()
@@ -55,7 +57,9 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
   let smokeWait = 0
   let volcanoWait = 0
   let wasBoosting = false
-  let wasOnGround = false
+  let wasGround = GROUND.AIR
+  let leftHome = false // LAND is offered from the first time we leave the base
+  let action = '' // what the G key would do now
   let safe = false // inside the own base: out of reach, guns off
   let danger = 0 // 1 = close to another base's guns, 2 = under their fire
   let wasHot = 0
@@ -63,10 +67,12 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
   let boardShown = false
   let boardWait = 0
   let hinted = false
+  let walked = false
   let ownAvatar = null
-  loadPilot((group) => {
-    ownAvatar = group
-    pilots.get(net.id)?.view.setAvatar(group)
+  loadPilot((pilot) => {
+    ownAvatar = pilot.group
+    walk.setPilot(pilot)
+    pilots.get(net.id)?.view.setAvatar(pilot.group)
   })
 
   const own = (id) => id === net.id
@@ -138,6 +144,8 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
     if (fresh || m.alive) predictor.reconcile(m.s, m.ack, fresh)
     if (fresh) {
       life = m.life
+      walk.leave()
+      wasGround = GROUND.PARKED
       owed = 0
       resetAim(predictor.state.yaw)
       cam.snap()
@@ -224,6 +232,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
 
   // On the runway and during the automatic take-off.
   function taxi(input, s) {
+    if (walk.on) input.buttons = 0
     if (s.ground === GROUND.PARKED && input.buttons & BTN.LAUNCH) play.boost()
     predictor.step(input)
     net.send(input)
@@ -231,6 +240,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
   }
   // The stick is ours. Seen per frame, not per step: the server's answer can be what ends the take-off.
   function airborne(s) {
+    leftHome = false
     resetAim(s.yaw, s.pitch)
     if (hinted) return
     hinted = true
@@ -292,6 +302,9 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
       shownBases.push(b)
     }
   }
+  const padsTaken = [false, false]
+  const nobody = []
+  const jetMark = { x: 0, y: 0, z: 0, dist: 0 }
   const friends = [] // our duplicates in the air
   const frame = { targets, friends, incoming, bases: shownBases, nose: { x: 0, y: 0, z: 0 }, aim: { x: 0, y: 0, z: 0 } }
 
@@ -399,13 +412,38 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
     baseGuns.danger(nearest, dist)
   }
 
+  // The one button that lands, gets out and gets in.
+  function act(live, ground) {
+    if (walk.on && ground !== GROUND.PARKED) walk.leave()
+    if (!safe) leftHome = true
+    if (!live) action = ''
+    else if (walk.on) action = walk.near ? 'GET IN' : ''
+    else if (ground === GROUND.PARKED) action = 'GET OUT'
+    else action = ground === GROUND.AIR && safe && leftHome ? 'LAND' : ''
+    if (inputState.action) {
+      if (action === 'LAND') press.land()
+      else if (action === 'GET OUT') {
+        walk.enter(home())
+        hud.hint(inputState.touch ? 'Left thumb walks, push it all the way to run. Drag to look around' : 'WASD walks, Shift runs, Space jumps. The mouse looks around', walked ? 0.01 : 9)
+        walked = true
+      } else if (action === 'GET IN') {
+        walk.leave()
+        hud.hint('', 0.01)
+        cam.snap()
+      }
+    }
+    inputState.action = false
+    inputState.foot = walk.on
+    if (!walk.on) inputState.look.x = inputState.look.y = 0
+  }
+
   function update(dt) {
     time += dt
     const now = performance.now()
     const renderTick = clock.renderTick(now)
     const live = alive && me && net.live
 
-    inputState.parked = !!live && predictor.state.ground === GROUND.PARKED
+    inputState.parked = !!live && !walk.on && predictor.state.ground === GROUND.PARKED
     updateInput(dt, predictor.state)
     if (live) {
       owed = Math.min(owed + dt, STEP * 8) // a long stall is dropped: the server flew meanwhile
@@ -414,9 +452,17 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
         fly(renderTick)
       }
     }
-    const onGround = alive && predictor.state.ground > 0
-    if (wasOnGround && alive && !onGround) airborne(predictor.state)
-    wasOnGround = onGround
+    const ground = predictor.state.ground
+    if (alive && ground !== wasGround) {
+      if (ground === GROUND.AIR) airborne(predictor.state)
+      else if (ground === GROUND.LANDING) hud.hint('Landing by itself', 5)
+      else if (ground === GROUND.PARKED && wasGround === GROUND.LANDING) {
+        play.bonus()
+        hud.hint('Repaired and rearmed', 5)
+      }
+      wasGround = ground
+    }
+    act(live, ground)
     if (alive) predictor.draw(owed / STEP, dt, pose)
 
     slow = Math.max(0, slow - dt)
@@ -484,7 +530,10 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
         frame.nose[k] = pose[k] + nose[k] * 500
         frame.aim[k] = pose[k] + gun[k] * 500
       }
-      cam.update(dt, pose, inputState)
+      if (walk.on) {
+        for (const p of pilots.values()) if (p.leader === net.id) padsTaken[Number(p.id.at(-1))] = p.shown && !!(p.flags & FLAG.GROUND) && p.pose.speed < 1
+        walk.update(dt, camera, padsTaken)
+      } else cam.update(dt, pose, inputState)
     } else if (me) {
       // Watch the wreck from where the camera was.
       camera.position.y += dt * 9
@@ -500,7 +549,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
 
     sounds(dt)
     fight = Math.max(0, fight - dt)
-    updateAudio(camera, alive ? { speed: s.speed, boosting: wasBoosting } : null, fight > 0 || (me?.warn && alive) ? 1 : closest < 500 && alive ? 0.45 : 0)
+    updateAudio(camera, alive && !walk.on ? { speed: s.speed, boosting: wasBoosting } : null, fight > 0 || (me?.warn && alive) ? 1 : closest < 500 && alive ? 0.45 : 0)
     fx.update(fxDt, camera)
     mapView.update(time)
 
@@ -536,7 +585,12 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
     frame.time = time
     frame.alive = alive && !!me
     frame.ground = frame.alive && s.ground > 0
-    frame.parked = frame.alive && net.live && s.ground === GROUND.PARKED
+    frame.parked = frame.alive && net.live && s.ground === GROUND.PARKED && !walk.on
+    frame.action = frame.alive ? action : ''
+    // On foot the fight is far away: no markers but the way back.
+    frame.targets = walk.on ? nobody : targets
+    frame.friends = walk.on ? nobody : friends
+    frame.jetMark = walk.on && !walk.near ? Object.assign(jetMark, { x: pose.x, y: pose.y + 7, z: pose.z, dist: Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z) }) : null
     markBases()
     frame.onTarget = !!onTarget
     frame.heat = s.heat
@@ -561,7 +615,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
     frame.cloud = cloudGlow
     frame.warning = !frame.alive ? '' : danger === 2 ? 'Base guns! Get out' : incoming.length ? (me.flare > 0 ? 'Missile! Turn hard' : 'Missile! Drop flares') : s.auto ? 'Autopilot: turning back' : danger ? 'Enemy base ahead! Turn away' : range > ARENA.warn ? 'Leaving the arena' : me.warn === 1 ? 'Someone is locking on' : ''
     hud.draw(camera, frame, dt)
-    touchUi.update({ missiles: frame.missiles, locked: frame.lock >= 0.999 && frame.missiles > 0, flare: frame.flare, incoming: incoming.length > 0, parked: frame.ground })
+    touchUi.update({ missiles: frame.missiles, locked: frame.lock >= 0.999 && frame.missiles > 0, flare: frame.flare, incoming: incoming.length > 0, parked: frame.ground && !walk.on, foot: walk.on })
 
     // The scoreboard refreshes a few times a second while it is open.
     const want = boardOpen || inputState.scoreboard
@@ -582,6 +636,6 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
       return !!me
     },
     // Read by the dev console and the browser checks.
-    debug: { predictor, pilots, missiles, pose, press, get me() { return me }, get onTarget() { return onTarget } },
+    debug: { walk, predictor, pilots, missiles, pose, press, get me() { return me }, get onTarget() { return onTarget } },
   }
 }

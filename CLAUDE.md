@@ -2,11 +2,11 @@
 
 Multiplayer arcade dogfighting for Bloxity. The build plan is `../FIGHTER_JET_PROMPT.md` (phases, rules, numbers); project-wide rules are in `../CLAUDE.md`. **Phase 1 is done** (flight, guns, missiles, flares, bots, one map, one jet, HUD, touch, sound); Phase 2 is next.
 
-- **Bases update** (agreed after Phase 1, replaces the 16-player rooms of the build plan). Done: 5-player rooms, one home base each, start and respawn parked on the own runway, LAUNCH; anti-aircraft guns and base safety (`AA` in tuning.js); 2 duplicate jets per player (`WING`); money per takedown (`CASH`, shown as $; nothing to buy yet and not saved until identity exists). Next: landing and walking (`deck/`).
+- **Bases update** (agreed after Phase 1, replaces the 16-player rooms of the build plan). Done: 5-player rooms, one home base each, start and respawn parked on the own runway, LAUNCH; anti-aircraft guns and base safety (`AA` in tuning.js); 2 duplicate jets per player (`WING`); money per takedown (`CASH`, shown as $; nothing to buy yet and not saved until identity exists); automatic landing (`LANDING`) and walking on the own base (`deck/`). All steps of that update are built. Ideas next: a hangar shop.
 - Server: `../Jet-clash-backend` (Colyseus, see its CLAUDE.md). It decides everything; this client predicts its own jet and draws the rest.
 - GitHub: `breeze92823/airplane-combat` (client) and `breeze92823/airplane-combat-backend` (server), both public. Game slug and hosting id: `airplane-combat`. Ask before pushing or deploying.
 - Never any Gems/Bux code or prices. Never bind P or Enter. Escape opens the portal menu.
-- three.js (no React) + Vite. No Rapier in flight: it is only for the walkable deck.
+- three.js (no React) + Vite. No physics engine: Rapier was removed, the deck is a few boxes.
 
 ## Commands
 - `npm run dev` (needs the backend on :2567), `npm run build`, `npm test` (node test runner: flight vectors, prediction, interpolation).
@@ -20,7 +20,7 @@ Multiplayer arcade dogfighting for Bloxity. The build plan is `../FIGHTER_JET_PR
 - `net/`: `net.js` connection, retries, lag simulator; `predict.js` local jet (inputs kept until acknowledged, replayed on the server's `me` state, error blended out, snap over 60 m); `interp.js` server clock + other jets drawn 100 ms in the past.
 - `game.js` ties it together per frame; `main.js` boots; `config.js` all non-gameplay settings; `env.js` the only source of Bloxity URLs; `bloxity.js` the only caller of the SDK (never throws).
 - `input.js` / `touch.js`: mouse moves the aim; sticks and keys push it off the nose. One-shot actions (missile, flare, roll) wait for the next simulation step. Where pointer lock is refused, and before the first click, the cursor's place on screen steers.
-- On the ground (`GROUND` in tuning.js, the flight state's `ground`): parked until `BTN.LAUNCH`, then `stepFlight` flies the take-off itself, so it is predicted like everything else. No weapons and no damage until airborne.
+- On the ground (`GROUND` in tuning.js, the flight state's `ground`): parked until `BTN.LAUNCH`, then `stepFlight` flies the take-off itself, and the landing after `BTN.LAND`, so it is predicted like everything else. No weapons and no damage until airborne.
 - Duplicates are ordinary entries in `state.pilots` with `leader` set (and their leader's name): skip them wherever players are counted, ranked or listed. Same `base` = same side.
 - Base guns: the server deals the damage; `render/base.js` `createBaseGuns` only plays the show from the same distances. `map.steerClear` bends a heading around the bases' guns: the autopilot (in `flight.js`) and the bots use it.
 - `render/`: `builder.js` flat-shaded vertex-colour geometry, `jet.js` (3 LODs, one draw call per body; see below), `pilot.js` own Bloxity avatar in the cockpit, `map.js`, `base.js`, `fx.js` pooled puffs, tracers, rings, contrails. No allocation in the frame loop. `shadows.js`: soft jet shadows without a shadow map, on every device; High and Ultra add one real shadow map around the own jet (`SHADOW` in config.js, `lighting.setShadows`).
@@ -28,7 +28,7 @@ Multiplayer arcade dogfighting for Bloxity. The build plan is `../FIGHTER_JET_PR
 - The jet: `jetModel.js` pure geometry (paint slots, surface values and a moving-part number per vertex; `PART`, `HINGES`), `jetMaterial.js` the PBR shader that turns the parts from `motion`, `detailMap.js` the panel/rivet/scratch texture made at load. `JetView.animate` drives flaps, rudders, nozzles and gear from the drawn pose, so other players' jets move theirs too. Call `dispose()` when a jet leaves.
 - `hud.js` + `hud.css`: DOM panels + one canvas for markers. Kept out of Bloxity's reserved areas; nothing in the top-left.
 - `audio.js`: everything synthesised, calm + combat music layers. `flightCamera.js`: chase camera, honours `prefers-reduced-motion`.
-- `deck/`: the base game's walking player, physics and camera, **parked and not imported** until the carrier deck (Phase 4). It still expects `inputState.move/look/zoom/jump/sprint`, which `input.js` no longer has. `avatar/animator.js` belongs to it.
+- `deck/`: the player on foot, only in this client (for the server the jet is parked; other players do not see it). `physics.js` collision against `BASE_PARTS` and parked jets (no three.js, tested), `walker.js` avatar + orbit camera, `config.js` numbers and the animation of `avatar/animator.js`. `game.js` `act()` decides what the G key / blue button does: LAND, GET OUT, GET IN.
 
 ## Left for later phases
 - Phase 2: verified identity (names are only display text now), rounds and timer, Bloxity death screen (respawn is a plain 3 s timer), ad breaks, join links (`locateRoom` is ready), portal "Reset Character", a way in when the SDK is blocked on the hosted page (there is no matchmaker without it).

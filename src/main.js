@@ -51,8 +51,8 @@ installAudio()
 const touchUi = installTouch(renderer.domElement)
 const hud = createHud({
   onScoreTap: () => game.toggleBoard(),
-  onLaunch(e) {
-    press.launch()
+  onAction(kind, e) {
+    press[kind]()
     if (e.pointerType === 'mouse') requestLock()
   },
 })

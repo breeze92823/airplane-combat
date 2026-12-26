@@ -153,14 +153,23 @@
 .hud-status h1 { margin: 0; font-size: clamp(44px, 12vmin, 104px); line-height: 1; font-weight: 700; }
 .hud-status p { margin: 0; font-size: clamp(16px, 3vmin, 22px); }
 
-/* The launch button, while the jet stands on the runway. */
-.hud-launch {
+/* LAUNCH, LAND, GET OUT and GET IN. Above the bars in the air, at the bottom on the runway. */
+.hud-actions {
   position: fixed;
   z-index: 11;
   left: 50%;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(20px, 7vh, 64px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--edge) + 100px);
   transform: translateX(-50%);
-  min-width: clamp(170px, 26vw, 260px);
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+.touch-ui .hud-actions { bottom: calc(env(safe-area-inset-bottom, 0px) + 72px); }
+.hud-actions.low, .touch-ui .hud-actions.low { bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(20px, 7vh, 64px)); }
+.hud-launch {
+  pointer-events: auto;
+  min-width: clamp(160px, 26vw, 260px);
   min-height: 64px;
   padding: 10px 28px 12px;
   border: 4px solid #fff;
@@ -177,11 +186,18 @@
   -webkit-tap-highlight-color: transparent;
 }
 .hud-launch[hidden] { display: none; }
-.hud-launch:active { background: #ff9a3d; transform: translateX(-50%) translateY(3px); }
+.hud-launch:active { background: #ff9a3d; transform: translateY(3px); }
+.hud-launch.second { min-width: 124px; min-height: 52px; padding: 8px 18px 10px; border-width: 3px; border-radius: 18px; background: #1f8fe0; font-size: clamp(18px, 3.6vmin, 26px); white-space: nowrap; text-shadow: 0 2px 0 rgba(0, 40, 90, 0.5); box-shadow: 0 5px 0 rgba(0, 40, 90, 0.45); }
+.hud-launch.second:active { background: #4fb0f5; }
 .hud-launch small { display: block; margin-top: 4px; font-size: 14px; font-weight: 600; opacity: 0.9; }
 .touch-ui .hud-launch small { display: none; }
 /* Nothing to steer or shoot with on the runway. */
 body.parked .touch-cluster, body.parked .stick-base { display: none; }
+/* On foot: the stick walks, one button jumps, the rest of the screen turns the view. */
+body.foot .touch-cluster { display: none; }
+body.foot .touch-btn.jump { display: block; }
+body.acting:not(.foot) .hud-hint { display: none; }
+body.foot .hud-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + var(--edge) + 182px); }
 body.parked .hud-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(20px, 7vh, 64px) + 92px); }
 
 /* On touch the buttons show missiles and flares; the bars sit between or above the thumbs. */
@@ -189,6 +205,8 @@ body.parked .hud-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(20
 .touch-ui .hud-vitals { width: clamp(150px, 28vw, 300px); }
 .touch-ui .hud-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); }
 @media (orientation: portrait) {
+  body.foot .hud-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 330px); }
+  .touch-ui .hud-actions:not(.low) { bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(74px, 21vmin, 100px) + clamp(50px, 14.5vmin, 68px) + 118px); }
   .touch-ui .hud-vitals { width: 62vw; bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(74px, 21vmin, 100px) + clamp(50px, 14.5vmin, 68px) + 54px); }
   .touch-ui .hud-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(74px, 21vmin, 100px) + clamp(50px, 14.5vmin, 68px) + 122px); }
 }

@@ -48,7 +48,7 @@ const shieldGeometry = new SphereGeometry(11, 14, 10)
 const shieldMaterial = new MeshBasicMaterial({ color: '#8fe9ff', transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide })
 
 export class JetView {
-  // own: this is the player's jet; its real avatar sits in the cockpit (addAvatar).
+  // own: this is the player's jet; its real avatar sits in the cockpit (setAvatar).
   constructor(paint, own) {
     this.root = new Group()
     this.root.rotation.order = 'YXZ'
