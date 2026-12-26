@@ -28,6 +28,9 @@ export const FOG = { near: 900, far: 4600 }
 export const VIEW = { near: 1.5, far: 9000 }
 export const SEA = { size: 8500, deep: '#0f86dc', shallow: '#4fe3e0', foam: '#ffffff' }
 
+// The shadow map around the own jet (lighting.js): half its width, how far the light stands off, m.
+export const SHADOW = { size: 1024, reach: 34, above: 160, below: 260, bias: -0.0006, normalBias: 0.05 }
+
 // Jet colours, [main, accent]. The first five are also the colours of the home bases.
 export const PAINTS = [
   ['#ff4f4f', '#ffffff'],
@@ -73,12 +76,12 @@ export const PLAYER_DIMS = { radius: 0.75, height: 1.8 } // m
 export const MATERIAL_PBR = { PLAYER: { roughness: 0.7, metalness: 0 } }
 
 // --- Graphics presets, picked by the Bloxity graphics_quality setting ----------
-// lod: m to the simpler jet model. particles: share of the smoke and debris drawn.
+// lod: m to the simplest jet model; the full one is drawn up to 0.4 of it. shadows: a real shadow map. particles: share of the smoke and debris drawn.
 export const GRAPHICS_PRESETS = {
-  Low: { antialias: false, dpr: 1, bloom: false, particles: 0.4, lod: 160 },
-  Medium: { antialias: false, dpr: 1.25, bloom: false, particles: 0.7, lod: 260 },
-  High: { antialias: true, dpr: 2, bloom: true, particles: 1, lod: 420 },
-  Ultra: { antialias: true, dpr: 2, bloom: true, particles: 1, lod: 700 },
+  Low: { antialias: false, dpr: 1, bloom: false, shadows: false, particles: 0.4, lod: 160 },
+  Medium: { antialias: false, dpr: 1.25, bloom: false, shadows: false, particles: 0.7, lod: 260 },
+  High: { antialias: true, dpr: 2, bloom: true, shadows: true, particles: 1, lod: 420 },
+  Ultra: { antialias: true, dpr: 2, bloom: true, shadows: true, particles: 1, lod: 700 },
 }
 
 // Bloom (postfx.js): only HDR-bright pixels glow (tracers, flames, explosions, lava).
@@ -95,7 +98,7 @@ export function graphicsPreset(name) {
   const p = GRAPHICS_PRESETS[name]
   if (!COARSE_POINTER) return p
   const cap = MOBILE_GRAPHICS_CAP
-  return { ...p, dpr: Math.min(p.dpr, cap.dpr), bloom: false, particles: Math.min(p.particles, cap.particles), lod: Math.min(p.lod, cap.lod) }
+  return { ...p, dpr: Math.min(p.dpr, cap.dpr), bloom: false, shadows: false, particles: Math.min(p.particles, cap.particles), lod: Math.min(p.lod, cap.lod) }
 }
 
 // Automatic quality (quality.js): the chosen preset is the best it gives, this is how it backs off.

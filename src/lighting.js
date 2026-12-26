@@ -1,7 +1,7 @@
 // The sky dome, one sun, a sky fill, fog in the horizon colour, and the sky baked into an environment
-// map for the few shiny materials. No shadow maps: at 4 km they cost much and show little.
-import { BackSide, Color, DirectionalLight, Fog, HemisphereLight, Mesh, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, Vector3 } from 'three'
-import { FOG, SKY } from './config.js'
+// map for the shiny materials. The one shadow map covers only the surroundings of the own jet.
+import { BackSide, Color, DirectionalLight, Fog, HemisphereLight, Mesh, MeshBasicMaterial, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, Vector3 } from 'three'
+import { FOG, SEA, SHADOW, SKY } from './config.js'
 
 const RADIUS = 500
 
@@ -49,18 +49,37 @@ export function createLighting(scene, renderer) {
   const hemi = new HemisphereLight(SKY.hemiSky, SKY.hemiGround, SKY.hemiIntensity)
   const sun = new DirectionalLight(SKY.sunColor, SKY.sunIntensity)
   sun.position.copy(dir)
-  scene.add(hemi, sun)
+  scene.add(hemi, sun, sun.target)
+  sun.shadow.mapSize.set(SHADOW.size, SHADOW.size)
+  sun.shadow.bias = SHADOW.bias
+  sun.shadow.normalBias = SHADOW.normalBias
+  Object.assign(sun.shadow.camera, { left: -SHADOW.reach, right: SHADOW.reach, top: SHADOW.reach, bottom: -SHADOW.reach, near: 10, far: SHADOW.above + SHADOW.below })
 
+  // Mirrored at full strength the deep blue of the sky and sea would turn every grey navy.
   const bake = new Scene()
+  const pale = new Color(SKY.horizon).multiplyScalar(0.8)
+  material.uniforms.top.value.lerp(pale, 0.55)
   bake.add(new Mesh(sky.geometry, material))
+  // Below the horizon the shiny things mirror the sea.
+  const sea = new Mesh(new SphereGeometry(RADIUS * 0.98, 24, 8, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48), new MeshBasicMaterial({ color: new Color(SEA.deep).lerp(new Color('#8fa3ad'), 0.6).multiplyScalar(0.6), side: BackSide, fog: false }))
+  bake.add(sea)
   const pmrem = new PMREMGenerator(renderer)
   scene.environment = pmrem.fromScene(bake, 0, 1, RADIUS * 2).texture
   scene.environmentIntensity = SKY.envIntensity
   pmrem.dispose()
+  material.uniforms.top.value.set(SKY.zenith)
 
   return {
-    update(camera) {
+    environment: scene.environment,
+    sun: dir, // towards it
+    setShadows(on) {
+      sun.castShadow = on
+    },
+    // focus: the own jet, what the shadow map follows.
+    update(camera, focus) {
       sky.position.copy(camera.position)
+      sun.target.position.copy(focus)
+      sun.position.copy(dir).multiplyScalar(SHADOW.above).add(focus)
     },
   }
 }

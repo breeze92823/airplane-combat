@@ -1,105 +1,48 @@
-// The jet: chunky, two levels of detail, one draw call per body. The nose points to -Z.
+// A jet on screen: body in three levels of detail (jetModel.js), one draw call each, with control
+// surfaces, nozzles and landing gear that move with the flight. The nose points to -Z.
 import {
   AdditiveBlending, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, SphereGeometry,
 } from 'three'
 import { PAINTS } from '../config.js'
+import { clamp, wrapAngle } from '../shared/math.js'
 import { Builder } from './builder.js'
+import { createJetMaterial } from './jetMaterial.js'
+import { buildGear, buildJet, CANOPY, paintColors, painted, PART } from './jetModel.js'
 
-const DARK = '#363c4e'
-const METAL = '#9aa5b8'
 const WHITE = '#f7f9ff'
 
-// Fuselage sections, nose to tail: z, half width, half height, centre height.
-const HULL = [
-  [-10.4, 0.18, 0.16, -0.1],
-  [-8.6, 0.72, 0.6, -0.05],
-  [-6.2, 1.25, 1.05, 0],
-  [-3, 1.62, 1.35, 0.1],
-  [1.5, 1.85, 1.42, 0.15],
-  [5.2, 1.8, 1.25, 0.15],
-  [7.6, 1.5, 1.0, 0.1],
-]
-const OCT = [[1, 0.42], [0.55, 1], [-0.55, 1], [-1, 0.42], [-1, -0.42], [-0.6, -1], [0.6, -1], [1, -0.42]]
-const HEX = [[1, 0], [0.55, 1], [-0.55, 1], [-1, 0], [-0.55, -1], [0.55, -1]]
+const calm = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false }
 
-function buildBody(main, accent, simple) {
-  const b = new Builder()
-  const outline = simple ? HEX : OCT
-  const hull = (simple ? [0, 2, 4, 6].map((i) => HULL[i]) : HULL).map(([z, w, h, y]) => ({ at: [0, y, z], points: outline.map(([x, v]) => [x * w, y + v * h, z]) }))
-  const belly = new Color(main).lerp(new Color(WHITE), 0.75).getStyle()
-  const under = simple ? [4, 5] : [4, 5, 6]
-  b.tube(hull, (i, k) => (i <= (simple ? 1 : 2) && i < 2 ? accent : under.includes(k) ? belly : main))
-
-  for (const s of [-1, 1]) {
-    // Swept main wing with an accent stripe and a missile rail on the tip.
-    b.plate([[s * 1.3, 0, -2.8], [s * 8.2, -0.25, 3], [s * 8.2, -0.25, 5.2], [s * 1.3, 0, 5.6]], [0, 0.42, 0], main)
-    b.plate([[s * 5.6, -0.2, 0.85], [s * 6.9, -0.25, 1.95], [s * 6.9, -0.25, 5.35], [s * 5.6, -0.2, 5.45]], [0, 0.56, 0], accent)
-    // Twin tail fins, leaning out.
-    b.plate([[s * 1.25, 1, 3.4], [s * 2.5, 4.4, 7.1], [s * 2.5, 4.4, 8.7], [s * 1.25, 1, 7.6]], [s * 0.36, 0, 0], main)
-    // Tailplanes and nozzles.
-    b.plate([[s * 1.2, -0.1, 5.4], [s * 4.7, -0.3, 8.2], [s * 4.7, -0.3, 9.6], [s * 1.2, -0.1, 8.6]], [0, 0.32, 0], accent)
-    b.pole([s * 0.82, 0.1, 7.2], [s * 0.82, 0.1, 9], 0.86, 0.68, DARK, simple ? 5 : 8)
-    if (simple) continue
-    b.plate([[s * 2.12, 3.45, 6.05], [s * 2.5, 4.4, 7.1], [s * 2.5, 4.4, 8.75], [s * 2.12, 3.45, 8.4]], [s * 0.42, 0, 0], accent)
-    b.box([s * 1.95, -0.25, -0.6], [1.15, 1.5, 4.6], main) // intakes
-    b.box([s * 1.95, -0.25, -2.95], [0.9, 1.2, 0.3], DARK)
-    b.box([s * 8.25, -0.05, 3.9], [0.36, 0.36, 3.6], METAL) // wingtip rails
-    b.box([s * 4.2, -0.75, 2.2], [0.42, 0.42, 3.6], WHITE) // missiles under the wings
-    b.pole([s * 4.2, -0.75, 0.45], [s * 4.2, -0.75, -0.4], 0.28, 0.04, '#ff5a4a', 6)
-    b.box([s * 4.2, -0.42, 2.2], [0.16, 0.5, 1.4], METAL)
-  }
-  if (!simple) {
-    b.box([0, 1.32, -3.4], [2.1, 0.5, 3.7], DARK, { top: 0.92 }) // cockpit rim
-    b.box([0, 1.75, -1.8], [1.5, 1.1, 0.4], DARK, { rot: [-0.15, 0, 0], top: 0.75 }) // seat back
-    b.box([0, 1.75, 0.9], [1.5, 1, 4.6], main, { top: 0.55 }) // spine
-    b.box([0, -1.35, -1.8], [0.5, 0.35, 2.6], DARK) // gun
-  }
-  return b
-}
-
-// The stand-in pilot of every jet but your own: a blocky Bloxity head and shoulders.
-function addPilot(b, main) {
-  b.box([0, 2.05, -3.1], [1.35, 1.15, 0.7], main)
-  b.box([0, 3.05, -3.1], [0.95, 0.95, 0.95], '#f2c79a')
-  b.box([0, 3.32, -3.05], [1.12, 0.75, 1.12], WHITE)
-  b.box([0, 3.2, -3.62], [0.95, 0.34, 0.12], DARK)
-}
-
+// Built once per level of detail; the paints share all buffers but the colours.
+const shapes = []
+const shape = (level) => (shapes[level] ||= buildJet(level))
 const cache = new Map()
-function geometry(paint, kind) {
-  const key = `${paint}/${kind}`
+function geometry(paint, level, withPilot = true) {
+  const key = `${paint % PAINTS.length}/${level}/${withPilot}`
   let g = cache.get(key)
-  if (!g) {
-    const [main, accent] = PAINTS[paint % PAINTS.length]
-    const b = buildBody(main, accent, kind === 'far')
-    if (kind === 'near') addPilot(b, main)
-    g = b.build()
-    cache.set(key, g)
-  }
+  if (!g) cache.set(key, (g = painted(shape(level), paintColors(PAINTS[paint % PAINTS.length]), withPilot)))
   return g
 }
+const gearShape = buildGear()
 
-const bodyMaterial = new MeshLambertMaterial({ vertexColors: true })
-const canopyGeometry = new SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2)
-canopyGeometry.scale(1.62, 3, 2.9)
-const canopyMaterial = new MeshStandardMaterial({ color: '#9fe4ff', transparent: true, opacity: 0.26, roughness: 0.05, metalness: 0.2, depthWrite: false })
+const bodyMaterial = new MeshLambertMaterial({ vertexColors: true }) // far jets and missiles
+const canopyGeometry = new SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2)
+canopyGeometry.scale(...CANOPY.size)
+const canopyMaterial = new MeshStandardMaterial({ color: '#8fd8f5', transparent: true, opacity: 0.24, roughness: 0.04, metalness: 0.35, depthWrite: false })
 const flameGeometry = (() => {
   const b = new Builder()
   for (const s of [-1, 1]) {
-    b.pole([s * 0.82, 0, 0], [s * 0.82, 0, 1], 0.6, 0.03, '#ff8a2a', 6)
-    b.pole([s * 0.82, 0, 0], [s * 0.82, 0, 0.6], 0.36, 0.03, '#fff2b0', 6)
+    b.pole([s * 0.86, 0, 0], [s * 0.86, 0, 1], 0.6, 0.03, '#ff8a2a', 6)
+    b.pole([s * 0.86, 0, 0], [s * 0.86, 0, 0.6], 0.36, 0.03, '#fff2b0', 6)
   }
   return b.build()
 })()
-// Wheels, shown on the runway only.
-const gearGeometry = (() => {
-  const b = new Builder()
-  for (const [x, z] of [[0, -5.6], [-2.4, 3.4], [2.4, 3.4]]) {
-    b.pole([x, -0.3, z], [x, -2.1, z], 0.2, 0.2, METAL, 5)
-    b.pole([x - 0.32, -2.1, z], [x + 0.32, -2.1, z], 0.72, 0.72, DARK, 9)
-  }
-  return b.build()
-})()
+const gears = new Map()
+function gearFor(paint) {
+  const k = paint % PAINTS.length
+  if (!gears.has(k)) gears.set(k, painted(gearShape, paintColors(PAINTS[k])))
+  return gears.get(k)
+}
 const flameMaterial = new MeshBasicMaterial({ vertexColors: true, color: new Color(2.4, 2.4, 2.4), transparent: true, opacity: 0.9, blending: AdditiveBlending, depthWrite: false })
 const shieldGeometry = new SphereGeometry(11, 14, 10)
 const shieldMaterial = new MeshBasicMaterial({ color: '#8fe9ff', transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide })
@@ -109,20 +52,79 @@ export class JetView {
   constructor(paint, own) {
     this.root = new Group()
     this.root.rotation.order = 'YXZ'
-    this.near = new Mesh(geometry(paint, own ? 'own' : 'near'), bodyMaterial)
-    this.far = new Mesh(geometry(paint, 'far'), bodyMaterial)
+    this.own = own
+    this.material = createJetMaterial()
+    this.near = new Mesh(geometry(paint, 2, !own), this.material)
+    this.middle = new Mesh(geometry(paint, 1), this.material)
+    this.far = new Mesh(geometry(paint, 0), bodyMaterial)
+    this.near.castShadow = this.near.receiveShadow = this.middle.receiveShadow = true
     this.canopy = new Mesh(canopyGeometry, canopyMaterial)
-    this.canopy.position.set(0, 1.45, -3.1)
+    this.canopy.position.set(...CANOPY.at)
     this.canopy.renderOrder = 2
     this.flame = new Mesh(flameGeometry, flameMaterial)
     this.flame.position.set(0, 0.1, 8.9)
     this.shield = new Mesh(shieldGeometry, shieldMaterial)
     this.shield.visible = false
-    this.gear = new Mesh(gearGeometry, bodyMaterial)
+    this.gear = new Mesh(gearFor(paint), this.material)
+    this.gear.castShadow = true
     this.gear.visible = false
-    this.root.add(this.near, this.far, this.canopy, this.flame, this.shield, this.gear)
+    this.root.add(this.near, this.middle, this.far, this.canopy, this.flame, this.shield, this.gear)
     this.power = 0.5
     this.avatar = null
+    // What the moving parts follow: the pose of the last frame and the smoothed rates of turn.
+    this.was = null
+    this.rate = { yaw: 0, pitch: 0, roll: 0 }
+    this.down = 0 // landing gear, 0 stowed .. 1 out
+    this.brake = 0
+    this.flap = 0
+  }
+
+  dispose() {
+    this.material.dispose()
+  }
+
+  // Sets the control surfaces. Rates come from the drawn pose, so every jet moves them, not only ours.
+  animate(pose, dt, time, { boosting, braking, ground }) {
+    const w = (this.was ||= { yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll })
+    const r = this.rate
+    if (dt > 0) {
+      const ease = 1 - Math.exp(-14 * dt)
+      const jump = Math.abs(wrapAngle(pose.yaw - w.yaw)) > 0.8 // a new life
+      for (const k in r) r[k] += ((jump ? 0 : clamp(wrapAngle(pose[k] - w[k]) / dt, -6, 6)) - r[k]) * ease
+    }
+    w.yaw = pose.yaw
+    w.pitch = pose.pitch
+    w.roll = pose.roll
+
+    const parked = ground && pose.speed < 1
+    const toward = (now, want, seconds) => now + clamp(want - now, -dt / seconds, dt / seconds)
+    this.down = parked && !this.seen ? 1 : toward(this.down, ground ? 1 : 0, 1.1)
+    this.seen = true
+    this.brake = toward(this.brake, braking && !parked ? 1 : 0, 0.3)
+    this.flap = toward(this.flap, ground || braking ? 1 : 0, 0.5)
+
+    const a = this.material.userData.motion
+    // Before a launch the pilot waggles everything once in a while.
+    const check = parked && !calm.matches ? Math.max(0, Math.sin(time * 0.9 + pose.x)) ** 6 * Math.sin(time * 7) : 0
+    const roll = clamp(r.roll * 0.14, -0.42, 0.42) + check * 0.4
+    // In a bank the turn is flown with the elevators.
+    const pull = clamp(r.pitch * Math.cos(pose.roll) * 0.3 + Math.abs(r.yaw * Math.sin(pose.roll)) * 0.24, -0.4, 0.4) + check * 0.25
+    const flap = this.flap * 0.5
+    a[PART.AILERON_R] = roll + flap * 0.4
+    a[PART.AILERON_L] = -roll + flap * 0.4
+    a[PART.FLAP_R] = a[PART.FLAP_L] = flap
+    a[PART.STAB_R] = roll * 0.45 - pull
+    a[PART.STAB_L] = -roll * 0.45 - pull
+    // The two rudders also open against each other as an extra brake.
+    const yaw = clamp(-r.yaw * Math.cos(pose.roll) * 0.3, -0.35, 0.35) + check * 0.3
+    a[PART.RUDDER_R] = yaw + this.brake * 0.3
+    a[PART.RUDDER_L] = yaw - this.brake * 0.3
+    a[PART.BRAKE] = -this.brake * 0.95
+    a[PART.NOZZLE_R] = a[PART.NOZZLE_L] = boosting ? 0.2 * this.power : -0.22 * (1 - this.power)
+    const fold = (1 - this.down * this.down * (3 - 2 * this.down)) * 1.55
+    a[PART.GEAR_N] = fold
+    a[PART.GEAR_R] = a[PART.GEAR_L] = -fold
+    this.material.userData.power.value = this.power
   }
 
   setAvatar(group) {
@@ -137,16 +139,19 @@ export class JetView {
     r.position.set(pose.x, pose.y, pose.z)
     r.rotation.set(pose.pitch, pose.yaw, pose.roll)
     const near = distance < lod
-    this.near.visible = near
+    this.near.visible = this.own || distance < lod * 0.4
+    this.middle.visible = near && !this.near.visible
     this.canopy.visible = near
     this.far.visible = !near
     if (this.avatar) this.avatar.visible = near
     const want = boosting ? 1 : braking ? 0.15 : 0.45
     this.power += (want - this.power) * Math.min(1, dt * 8)
     const flicker = 1 + Math.sin(time * 61 + pose.x) * 0.08 + Math.sin(time * 97) * 0.06
-    const wide = 0.75 + this.power * 0.5
+    const wide = 0.7 + this.power * 0.45
     this.flame.scale.set(1, wide, (1 + this.power * 6.5) * flicker)
-    this.gear.visible = ground && near
+    if (near) this.animate(pose, dt, time, { boosting, braking, ground })
+    else this.was = null
+    this.gear.visible = near && this.down > 0.02
     this.shield.visible = protect
     if (protect) this.shield.scale.setScalar(1 + Math.sin(time * 7) * 0.03)
   }

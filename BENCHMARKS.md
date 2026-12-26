@@ -19,3 +19,19 @@ Laptop, Intel Iris Plus Graphics, Chrome 156 inside the Claude app. **No real ph
 | | CPU / GPU ms | 1.8 / 1.8 | 1.8 / 1.8 | 1.6 / 1.7 | 1.5 / 1.7 | 1.4 / 1.6 |
 
 Most draw calls and triangles in a scene: High 1920x1080 100 and 115k; Medium 375x812 68 and 104k.
+
+## V1 PBR jet and shadows, 2026-12-27
+
+Same laptop, same limits. Triangles go up by at most 40k (more jet detail, and the own jet drawn again for its shadow).
+
+| Preset, pixels | | Launch | Sea | Canyon | Dogfight | Clouds |
+|---|---|---|---|---|---|---|
+| High, 915x1069 | fps | 60 | 60 | 60 | 60 | 60 |
+| | CPU / GPU ms | 3.5 / 10.2 | 4.0 / 10.8 | 2.9 / 10.2 | 1.6 / 10.5 | 2.1 / 10.6 |
+| High, 1920x1080 | fps | 44 | 43 | 45 | 45 | 46 |
+| | CPU / GPU ms | 8.5 / 19.9 | 9.2 / 20.3 | 8.9 / 19.5 | 9.1 / 19.7 | 7.9 / 18.8 |
+| High + auto, 1920x1080 | fps | 58 | 59 | 59 | 60 | 59 |
+| Medium, 375x812 | fps | 60 | 60 | 60 | 60 | 60 |
+| | CPU / GPU ms | 1.7 / 2.1 | 1.7 / 2.0 | 1.6 / 1.9 | 1.6 / 1.9 | 1.4 / 1.8 |
+
+Most draw calls and triangles in a scene: High 1920x1080 110 and 150k; Medium 375x812 69 and 120k (limits: 250 and 500k; 120 and 150k). A 2048 shadow map cost no more GPU time than the 1024 one used, only memory.

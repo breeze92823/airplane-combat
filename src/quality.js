@@ -17,7 +17,7 @@ export function qualityLevels(name, screenDpr) {
   const { dpr } = levels[levels.length - 1]
   for (let i = NAMES.indexOf(name) - 1; i >= 0; i--) {
     const next = graphicsPreset(NAMES[i])
-    if (next.bloom === preset.bloom && next.particles === preset.particles && next.lod === preset.lod) continue
+    if (next.bloom === preset.bloom && next.shadows === preset.shadows && next.particles === preset.particles && next.lod === preset.lod) continue
     preset = next
     levels.push({ dpr, preset })
   }

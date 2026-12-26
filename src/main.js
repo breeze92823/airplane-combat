@@ -1,5 +1,5 @@
 // Boot: Bloxity SDK -> renderer -> sky and map -> connection -> loop. The SDK is optional everywhere.
-import { Mesh, NeutralToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
+import { Mesh, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
 import * as bloxity from './bloxity.js'
 import { CHASE, COARSE_POINTER, GRAPHICS_PRESETS, graphicsPreset, SKY, VIEW } from './config.js'
 import { install as installInput, inputState, press, requestLock, setSensitivity } from './input.js'
@@ -11,6 +11,8 @@ import { createGovernor, qualityLevels } from './quality.js'
 import { createMapView } from './render/map.js'
 import { Fx } from './render/fx.js'
 import { JetView, missileGeometry, missileMaterial } from './render/jet.js'
+import { setJetEnvironment } from './render/jetMaterial.js'
+import { createShadows } from './render/shadows.js'
 import { loadOwnPilot } from './render/pilot.js'
 import { createHud } from './hud.js'
 import { createGame } from './game.js'
@@ -30,13 +32,17 @@ const renderer = new WebGLRenderer({ antialias: preset.antialias, powerPreferenc
 renderer.outputColorSpace = SRGBColorSpace
 renderer.toneMapping = NeutralToneMapping // keeps the toy colours saturated
 renderer.toneMappingExposure = SKY.exposure
+renderer.shadowMap.enabled = true // the light decides: lighting.setShadows
+renderer.shadowMap.type = PCFShadowMap
 document.body.append(renderer.domElement)
 
 const scene = new Scene()
 const camera = new PerspectiveCamera(CHASE.fov, 1, VIEW.near, VIEW.far)
 const postfx = createPostFx(renderer, scene, camera)
 const lighting = createLighting(scene, renderer)
+setJetEnvironment(lighting.environment)
 const mapView = createMapView(scene, CORAL_ISLES)
+const shadows = createShadows(scene, CORAL_ISLES, lighting.sun)
 const fx = new Fx(scene)
 
 let game = null
@@ -67,6 +73,7 @@ function applyQuality() {
   const level = levels[governor.level]
   preset = level.preset
   fx.density = preset.particles
+  lighting.setShadows(preset.shadows)
   renderer.setPixelRatio(level.dpr)
   const need = `${preset.bloom} ${preset.antialias}`
   if (need !== built) postfx.configure(preset)
@@ -100,7 +107,7 @@ const net = bench?.net ?? createNet(
   on,
   () => ({ name: bloxity.authState.user || bloxity.authState.guest ? bloxity.displayName() : 'Pilot', touch: inputState.touch }),
 )
-game = createGame({ scene, camera, map: CORAL_ISLES, mapView, fx, hud, touchUi, net, preset: () => preset, loadPilot: loadOwnPilot, drive: bench?.drive })
+game = createGame({ scene, camera, map: CORAL_ISLES, mapView, fx, shadows, hud, touchUi, net, preset: () => preset, loadPilot: loadOwnPilot, drive: bench?.drive })
 
 // One frame with everything that will ever be drawn, so no shader is left to compile in a fight.
 bloxity.loadingStep('Warming up the engines')
@@ -108,13 +115,21 @@ bloxity.loadingStep('Warming up the engines')
   const jet = new JetView(0, false)
   const missile = new Mesh(missileGeometry, missileMaterial)
   jet.shield.visible = jet.gear.visible = true
+  shadows.begin()
+  shadows.add({ x: 0, y: 20, z: 1900, yaw: 0, pitch: 0, roll: 0 }, 0, false)
+  shadows.end()
   for (const o of [jet.root, missile]) o.traverse((c) => (c.frustumCulled = false))
   scene.add(jet.root, missile)
   fx.warm()
   postfx.render()
-  // Automatic quality may switch bloom off in the middle of a fight: have the shaders for that too.
-  if (preset.bloom) renderer.render(scene, camera)
+  // Automatic quality may switch bloom and shadows off in a fight: have the shaders for that too.
+  if (preset.bloom || preset.shadows) {
+    lighting.setShadows(false)
+    renderer.render(scene, camera)
+    lighting.setShadows(preset.shadows)
+  }
   scene.remove(jet.root, missile)
+  jet.dispose()
 }
 
 bloxity.loadingStep('Finding a sky')
@@ -145,7 +160,7 @@ renderer.setAnimationLoop(() => {
   if (autoQuality && game.playing && governor.frame(ms)) applyQuality()
   bench?.before(ms)
   game.update(dt)
-  lighting.update(camera)
+  lighting.update(camera, game.focus)
   renderer.info.reset()
   postfx.render()
   bench?.after()

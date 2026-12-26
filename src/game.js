@@ -20,7 +20,7 @@ const MAX_MISSILES = 32
 const STREAK_NAMES = { 3: 'On fire!', 5: 'Unstoppable!', 8: 'Sky legend!', 12: 'GODLIKE!' }
 
 // drive: optional, fn(flight state, input) -> input, flies the own jet instead of the player.
-export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net, preset, loadPilot, drive }) {
+export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touchUi, net, preset, loadPilot, drive }) {
   const predictor = new Predictor()
   const clock = new TickClock()
   const cam = createFlightCamera(camera, map)
@@ -81,6 +81,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
 
   function dropPilot(id, p) {
     scene.remove(p.view.root)
+    p.view.dispose()
     if (own(id)) p.view.setAvatar(null)
     for (const t of p.trails) fx.trails.give(t)
     pilots.delete(id)
@@ -317,6 +318,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       lod: mine ? 1e9 : preset().lod,
     })
     p.view.root.updateMatrixWorld()
+    shadows.add(o, p.dist, mine && preset().shadows)
     const load = clamp(Math.abs(mine ? o.bank : o.roll) * 0.6, 0, 0.5)
     p.trails.forEach((t, i) => {
       if (!t) return
@@ -425,7 +427,9 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       volcanoWait = 0.3
       fx.volcano(mapView.vent)
     }
+    shadows.begin()
     for (const p of pilots.values()) drawPilot(p, dt, fxDt, renderTick)
+    shadows.end()
     drawMissiles(fxDt, renderTick)
     watchBases(fxDt)
 
@@ -573,6 +577,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     update,
     on: { patch: onPatch, me: onMe, event: onEvent },
     toggleBoard: () => (boardOpen = !boardOpen),
+    focus: pose, // where the own jet is drawn
     get playing() {
       return !!me
     },

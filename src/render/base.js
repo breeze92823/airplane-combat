@@ -70,6 +70,7 @@ function buildBase([main, accent]) {
 export function buildBases(scene, map) {
   for (const base of map.bases) {
     const mesh = new Mesh(buildBase(PAINTS[base.index]), material)
+    mesh.receiveShadow = true
     mesh.position.set(base.x, 0, base.z)
     mesh.rotation.y = base.yaw
     mesh.updateMatrix()
