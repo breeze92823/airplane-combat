@@ -15,7 +15,8 @@ const CASES = {
   'brake turn': { start: [0, 300, 0, 1, 0], runs: [[75, { throttle: -1, aimYaw: -1 }]] },
   'barrel rolls both ways': { start: [0, 300, 0, 0, 0], runs: [[1, { roll: 1 }], [70, {}], [1, { roll: -1 }], [40, {}]] },
   'guns overheat and recover': { start: [0, 300, 0, 0, 0], runs: [[120, { buttons: 1 }], [80, {}], [10, { buttons: 1 }]] },
-  'autopilot turns back at the edge': { start: [2150, 300, 0, -1.57, 0], runs: [[240, { aimYaw: -1.57, throttle: 1, buttons: 1 }]] },
+  'autopilot turns back at the edge': { start: [2650, 300, 0, -1.57, 0], runs: [[240, { aimYaw: -1.57, throttle: 1, buttons: 1 }]] },
+  'waits on the runway, then takes off': { start: [0, 16.9, 1500, 0, 0, 1], runs: [[30, { aimYaw: 1, throttle: 1, buttons: 7 }], [1, { buttons: 8 }], [90, { aimPitch: 0.3 }]] },
   'ceiling': { start: [0, 960, 0, 0, 1], runs: [[90, { aimPitch: 1.3 }]] },
 }
 const flight = Object.entries(CASES).map(([name, { start, runs }]) => {

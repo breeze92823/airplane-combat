@@ -91,6 +91,15 @@ const flameGeometry = (() => {
   }
   return b.build()
 })()
+// Wheels, shown on the runway only.
+const gearGeometry = (() => {
+  const b = new Builder()
+  for (const [x, z] of [[0, -5.6], [-2.4, 3.4], [2.4, 3.4]]) {
+    b.pole([x, -0.3, z], [x, -2.1, z], 0.2, 0.2, METAL, 5)
+    b.pole([x - 0.32, -2.1, z], [x + 0.32, -2.1, z], 0.72, 0.72, DARK, 9)
+  }
+  return b.build()
+})()
 const flameMaterial = new MeshBasicMaterial({ vertexColors: true, color: new Color(2.4, 2.4, 2.4), transparent: true, opacity: 0.9, blending: AdditiveBlending, depthWrite: false })
 const shieldGeometry = new SphereGeometry(11, 14, 10)
 const shieldMaterial = new MeshBasicMaterial({ color: '#8fe9ff', transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide })
@@ -109,7 +118,9 @@ export class JetView {
     this.flame.position.set(0, 0.1, 8.9)
     this.shield = new Mesh(shieldGeometry, shieldMaterial)
     this.shield.visible = false
-    this.root.add(this.near, this.far, this.canopy, this.flame, this.shield)
+    this.gear = new Mesh(gearGeometry, bodyMaterial)
+    this.gear.visible = false
+    this.root.add(this.near, this.far, this.canopy, this.flame, this.shield, this.gear)
     this.power = 0.5
     this.avatar = null
   }
@@ -121,7 +132,7 @@ export class JetView {
   }
 
   // pose: { x, y, z, yaw, pitch, roll, speed }
-  update(pose, dt, time, { boosting, braking, protect, distance, lod }) {
+  update(pose, dt, time, { boosting, braking, protect, ground, distance, lod }) {
     const r = this.root
     r.position.set(pose.x, pose.y, pose.z)
     r.rotation.set(pose.pitch, pose.yaw, pose.roll)
@@ -135,6 +146,7 @@ export class JetView {
     const flicker = 1 + Math.sin(time * 61 + pose.x) * 0.08 + Math.sin(time * 97) * 0.06
     const wide = 0.75 + this.power * 0.5
     this.flame.scale.set(1, wide, (1 + this.power * 6.5) * flicker)
+    this.gear.visible = ground && near
     this.shield.visible = protect
     if (protect) this.shield.scale.setScalar(1 + Math.sin(time * 7) * 0.03)
   }

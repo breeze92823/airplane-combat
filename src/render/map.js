@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { SEA } from '../config.js'
 import { archPoints } from '../shared/map.js'
 import { mulberry32 } from '../shared/math.js'
+import { buildBases } from './base.js'
 import { Builder } from './builder.js'
 
 const CELL = 20 // m per land quad
@@ -278,7 +279,7 @@ function buildClouds(scene, map) {
   // Scenery only, outside the arena.
   for (let i = 0; i < FAR; i++) {
     const a = (i / FAR) * Math.PI * 2 + rand() * 0.3
-    const d = 2900 + rand() * 900
+    const d = 3400 + rand() * 900
     bank(Math.cos(a) * d, 180 + rand() * 520, Math.sin(a) * d, 190 + rand() * 170, 1.5)
   }
   mesh.frustumCulled = false
@@ -288,6 +289,7 @@ function buildClouds(scene, map) {
 export function createMapView(scene, map) {
   buildLand(scene, map)
   buildRocks(scene, map)
+  buildBases(scene, map)
   buildPlants(scene, map)
   const rings = buildRings(scene, map)
   const sea = buildSea(scene, map)

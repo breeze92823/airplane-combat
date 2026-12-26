@@ -2,7 +2,7 @@
 import { Mesh, NeutralToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
 import * as bloxity from './bloxity.js'
 import { CHASE, graphicsPreset, SKY, VIEW } from './config.js'
-import { install as installInput, inputState, setSensitivity } from './input.js'
+import { install as installInput, inputState, press, requestLock, setSensitivity } from './input.js'
 import { installTouch } from './touch.js'
 import { installAudio, setVolume } from './audio.js'
 import { createLighting } from './lighting.js'
@@ -36,7 +36,13 @@ let game = null
 installInput(renderer.domElement, { showMenu: bloxity.showMenu })
 installAudio()
 const touchUi = installTouch(renderer.domElement)
-const hud = createHud({ onScoreTap: () => game.toggleBoard() })
+const hud = createHud({
+  onScoreTap: () => game.toggleBoard(),
+  onLaunch(e) {
+    press.launch()
+    if (e.pointerType === 'mouse') requestLock()
+  },
+})
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight)
@@ -79,7 +85,7 @@ bloxity.loadingStep('Warming up the engines')
 {
   const jet = new JetView(0, false)
   const missile = new Mesh(missileGeometry, missileMaterial)
-  jet.shield.visible = true
+  jet.shield.visible = jet.gear.visible = true
   for (const o of [jet.root, missile]) o.traverse((c) => (c.frustumCulled = false))
   scene.add(jet.root, missile)
   fx.warm()

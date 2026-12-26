@@ -11,6 +11,7 @@ export const inputState = {
   throttle: 0, // -1 brake, 0, 1 boost
   fire: false,
   scoreboard: false,
+  parked: false, // on the runway: Space and the left button launch (set by game.js)
   touch: false, // the last thing used was a finger
 }
 
@@ -24,7 +25,7 @@ let offPitch = 0
 const held = new Set()
 const touch = { x: 0, y: 0, fire: false, boost: false, brake: false, stick: false }
 // One-shot actions wait here until a simulation step has carried them.
-const once = { missile: false, flare: false, roll: 0 }
+const once = { missile: false, flare: false, launch: false, roll: 0 }
 let noLock = false // pointer lock refused: the cursor's place on screen steers instead
 let everLocked = false // until the first lock the cursor steers too: a newcomer flies before clicking
 let cursor = null
@@ -37,13 +38,14 @@ export const canAim = () => isLocked() || noLock || inputState.touch
 export const press = {
   missile: () => (once.missile = true),
   flare: () => (once.flare = true),
+  launch: () => (once.launch = true),
   roll: (dir) => (once.roll = dir),
 }
 export function setTouch(values) {
   Object.assign(touch, values)
 }
 
-function requestLock() {
+export function requestLock() {
   if (!canvas || isLocked()) return
   try {
     const r = canvas.requestPointerLock?.()
@@ -123,8 +125,9 @@ export function stepInput(autoFire, view) {
   if (inputState.fire || autoFire) buttons |= BTN.FIRE
   if (once.missile) buttons |= BTN.MISSILE
   if (once.flare) buttons |= BTN.FLARE
+  if (once.launch) buttons |= BTN.LAUNCH
   const roll = once.roll
-  once.missile = once.flare = false
+  once.missile = once.flare = once.launch = false
   once.roll = 0
   return { seq: 0, aimYaw: inputState.aimYaw, aimPitch: inputState.aimPitch, throttle: inputState.throttle, roll, buttons, view }
 }
@@ -138,7 +141,8 @@ export function install(canvasEl, { showMenu }) {
     if (e.code === 'Escape') return showMenu() // while the mouse is locked, Esc only frees it
     held.add(e.code)
     inputState.touch = false
-    if (e.code === 'KeyE') press.missile()
+    if (e.code === 'Space' && inputState.parked) press.launch()
+    else if (e.code === 'KeyE') press.missile()
     else if (e.code === 'KeyF' || e.code === 'Space') press.flare()
     else if (e.code === 'Tab') inputState.scoreboard = true
     else if (e.code === 'KeyA' || e.code === 'KeyD') {
@@ -158,6 +162,7 @@ export function install(canvasEl, { showMenu }) {
     if (e.target !== canvas) return
     if (!isLocked()) requestLock()
     if (!canAim()) return // the first click only takes the mouse
+    if (e.button === 0 && inputState.parked) return press.launch()
     if (e.button === 0) mouseFire = true
     if (e.button === 2) press.missile()
   })

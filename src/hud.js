@@ -15,7 +15,7 @@ const el = (tag, className, parent, text = '') => {
 }
 const v = new Vector3()
 
-export function createHud({ onScoreTap }) {
+export function createHud({ onScoreTap, onLaunch }) {
   const root = el('div', '', document.body)
   root.id = 'hud'
   const canvas = el('canvas', '', root)
@@ -52,6 +52,15 @@ export function createHud({ onScoreTap }) {
   }
   const health = bar('health', true)
   const boost = bar('boost')
+  // Outside #hud: it has to lie above the touch zones.
+  const launch = el('button', 'hud-launch', document.body, 'LAUNCH')
+  launch.type = 'button'
+  launch.hidden = true
+  el('small', '', launch, 'Space')
+  launch.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    onLaunch(e)
+  })
   const hint = el('div', 'hud-hint gone', root)
   const card = el('div', 'hud-card', root)
   card.hidden = true
@@ -149,6 +158,31 @@ export function createHud({ onScoreTap }) {
     g.restore()
     if (label) text(label, x - Math.cos(a) * (size + 14), y - Math.sin(a) * (size + 14) + 5, 13, color)
   }
+  // A base: whose it is and how far. Your own also shows as an arrow when it is out of view.
+  function baseMarker(camera, b, small) {
+    const p = project(camera, b.x, b.y, b.z)
+    if (p.behind || p.x < 0 || p.x > w || p.y < 0 || p.y > h) {
+      if (b.mine) edgeArrow(camera, b, '#7dffa0', 11, 'Base')
+      return
+    }
+    if (reserved(p.x, p.y)) return
+    const { x, y } = p
+    const color = b.mine ? '#7dffa0' : '#fff'
+    g.beginPath()
+    g.moveTo(x, y - 6)
+    g.lineTo(x + 8, y + 1)
+    g.lineTo(x + 8, y + 8)
+    g.lineTo(x - 8, y + 8)
+    g.lineTo(x - 8, y + 1)
+    g.closePath()
+    g.lineWidth = 2.5
+    g.strokeStyle = 'rgba(12,38,84,0.75)'
+    g.stroke()
+    g.fillStyle = color
+    g.fill()
+    text(b.label, x, y - 13, small ? 12 : 14, color)
+    text(`${(b.dist / 1000).toFixed(1)} km`, x, y + 23, 12, 'rgba(255,255,255,0.9)')
+  }
   let hitFlash = 0
   let killFlash = 0
 
@@ -163,6 +197,7 @@ export function createHud({ onScoreTap }) {
       killFlash = Math.max(0, killFlash - dt)
       const small = w < 700 || h < 500
       const arrows = []
+      for (const b of f.bases) baseMarker(camera, b, small)
       for (const t of f.targets) {
         const p = project(camera, t.x, t.y, t.z)
         const { x, y, behind } = p
@@ -243,7 +278,7 @@ export function createHud({ onScoreTap }) {
         }
       }
 
-      if (f.alive) {
+      if (f.alive && !f.ground) {
         // Nose marker, then the reticle where the guns point.
         const n = project(camera, f.nose.x, f.nose.y, f.nose.z)
         if (!n.behind) {
@@ -293,7 +328,8 @@ export function createHud({ onScoreTap }) {
       // Panels: the page is only touched when a value changes.
       setText(scoreValue, f.score.toLocaleString('en'))
       setText(rank, f.rank ? `${f.rank} of ${f.pilots}` : '')
-      vitals.hidden = !f.alive
+      vitals.hidden = !f.alive || f.ground
+      launch.hidden = !f.parked
       setBar(health, f.hp / HEALTH.max)
       setText(health.text, f.protect > 0 ? `Shield ${Math.ceil(f.protect)}` : String(Math.ceil(f.hp)))
       health.b.classList.toggle('low', f.hp < 35)

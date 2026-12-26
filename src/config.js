@@ -22,13 +22,13 @@ export const SKY = {
   envIntensity: 0.4,
   exposure: 1.0,
 }
-// Tuned together for a 4 km arena: the far edge fades into the horizon, and a near plane of 1.5 m
+// Tuned together for a 5 km arena: the far edge fades into the horizon, and a near plane of 1.5 m
 // keeps the depth buffer fine enough for shorelines on the other side of the map.
 export const FOG = { near: 900, far: 4600 }
 export const VIEW = { near: 1.5, far: 9000 }
 export const SEA = { size: 8500, deep: '#0f86dc', shallow: '#4fe3e0', foam: '#ffffff' }
 
-// Jet colours, [main, accent]. The server hands out an index (PAINTS in its constants.ts).
+// Jet colours, [main, accent]. The first five are also the colours of the home bases.
 export const PAINTS = [
   ['#ff4f4f', '#ffffff'],
   ['#2f8bff', '#ffd23f'],

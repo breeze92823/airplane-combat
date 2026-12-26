@@ -155,7 +155,8 @@ export function installTouch(canvas) {
   const missileCount = missile.querySelector('i')
   const flareCount = flare.querySelector('i')
   return {
-    update({ missiles, locked, flare: wait, incoming }) {
+    update({ missiles, locked, flare: wait, incoming, parked }) {
+      set(document.body, 'parked', parked)
       const a = String(missiles)
       const b = wait > 0 ? String(Math.ceil(wait)) : ''
       if (missileCount.textContent !== a) missileCount.textContent = a
