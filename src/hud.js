@@ -33,6 +33,10 @@ export function createHud({ onScoreTap, onLaunch }) {
     e.preventDefault()
     onScoreTap()
   })
+  // The two duplicates: here, or how long until they are back.
+  const wings = el('div', 'hud-wings', right)
+  wings.setAttribute('aria-label', 'Your duplicates')
+  const wingChips = [el('span', '', wings), el('span', '', wings)]
   const feed = el('div', 'hud-feed', right)
   const fps = el('div', 'hud-fps', right)
   fps.hidden = true
@@ -230,7 +234,7 @@ export function createHud({ onScoreTap, onLaunch }) {
           }
           g.stroke()
         }
-        // Enemies: a triangle pointing down at them; the one who got you last: a diamond.
+        // Enemies: a triangle pointing down at them, smaller for a duplicate; the one who got you last: a diamond.
         const ty = y - size - 7
         g.beginPath()
         if (t.nemesis) {
@@ -240,22 +244,23 @@ export function createHud({ onScoreTap, onLaunch }) {
           g.lineTo(x + 7, ty - 5)
         } else {
           g.moveTo(x, ty)
-          g.lineTo(x - 6, ty - 9)
-          g.lineTo(x + 6, ty - 9)
+          const k = t.wing ? 4 : 6
+          g.lineTo(x - k, ty - k * 1.5)
+          g.lineTo(x + k, ty - k * 1.5)
         }
         g.closePath()
         g.fillStyle = color
         g.fill()
-        const label = `${t.streak >= 5 ? '★ ' : ''}${t.name}${t.bot ? ' · BOT' : ''}`
+        const label = t.wing ? 'Duplicate' : `${t.streak >= 5 ? '★ ' : ''}${t.name}${t.bot ? ' · BOT' : ''}`
         if (near || t.nemesis) text(label, x, ty - 17, small ? 12 : 14, t.streak >= 5 ? '#ffe14d' : '#fff')
         if (t.nemesis) text('PAYBACK', x, ty - (small ? 31 : 34), small ? 11 : 12, '#ffb04d')
         if (near) {
           text(`${Math.round(t.dist)} m`, x, y + size + 16, 12, 'rgba(255,255,255,0.9)')
-          if (t.hp < HEALTH.max) {
+          if (t.hp < t.maxHp) {
             g.fillStyle = 'rgba(12,38,84,0.7)'
             g.fillRect(x - 21, y + size + 20, 42, 6)
             g.fillStyle = '#48dd6b'
-            g.fillRect(x - 20, y + size + 21, (40 * t.hp) / HEALTH.max, 4)
+            g.fillRect(x - 20, y + size + 21, (40 * t.hp) / t.maxHp, 4)
           }
         }
         if (t.lock > 0) {
@@ -272,7 +277,28 @@ export function createHud({ onScoreTap, onLaunch }) {
           if (done) text('LOCKED', x, y + size + 40, small ? 13 : 15, '#ff6257')
         }
       }
-      arrows.sort((a, b) => Number(b.nemesis) - Number(a.nemesis) || a.dist - b.dist)
+      // Our own duplicates: a small green mark, with their health once they are hit.
+      for (const t of f.friends) {
+        const { x, y, behind } = project(camera, t.x, t.y, t.z)
+        if (behind || x < 0 || x > w || y < 0 || y > h || reserved(x, y)) continue
+        const ty = y - Math.max(9, Math.min(60, (17 / t.dist) * h * 0.8)) - 6
+        g.beginPath()
+        g.moveTo(x, ty)
+        g.lineTo(x - 5, ty - 7)
+        g.lineTo(x + 5, ty - 7)
+        g.closePath()
+        g.lineWidth = 2.5
+        g.strokeStyle = 'rgba(12,38,84,0.75)'
+        g.stroke()
+        g.fillStyle = '#7dffa0'
+        g.fill()
+        if (t.hp >= t.maxHp) continue
+        g.fillStyle = 'rgba(12,38,84,0.7)'
+        g.fillRect(x - 16, ty - 15, 32, 5)
+        g.fillStyle = '#48dd6b'
+        g.fillRect(x - 15, ty - 14, (30 * t.hp) / t.maxHp, 3)
+      }
+      arrows.sort((a, b) => Number(b.nemesis) - Number(a.nemesis) || Number(a.wing) - Number(b.wing) || a.dist - b.dist)
       for (const t of arrows.slice(0, 5)) edgeArrow(camera, t, t.nemesis ? '#ff9d2e' : 'rgba(255,90,80,0.85)', t.nemesis ? 15 : 11)
       for (const m of f.incoming) {
         const p = project(camera, m.x, m.y, m.z)
@@ -336,6 +362,12 @@ export function createHud({ onScoreTap, onLaunch }) {
       // Panels: the page is only touched when a value changes.
       setText(scoreValue, f.score.toLocaleString('en'))
       setText(rank, f.rank ? `${f.rank} of ${f.pilots}` : '')
+      wings.hidden = !f.wings?.length
+      f.wings?.forEach((wait, i) => {
+        if (!wingChips[i]) return
+        setText(wingChips[i], wait > 0 ? `${Math.ceil(wait)} s` : '✈')
+        wingChips[i].classList.toggle('off', wait > 0)
+      })
       vitals.hidden = !f.alive || f.ground
       launch.hidden = !f.parked
       setBar(health, f.hp / HEALTH.max)

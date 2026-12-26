@@ -11,7 +11,7 @@ import { gunDirection, pickAssist } from './shared/combat.js'
 import { baseDistance } from './shared/map.js'
 import { isBoosting } from './shared/flight.js'
 import { clamp, forward, lerp } from './shared/math.js'
-import { AA, ARENA, ASSIST, BASE, BTN, GROUND, GUN, SCORE, STEP } from './shared/tuning.js'
+import { AA, ARENA, ASSIST, BASE, BTN, GROUND, GUN, HEALTH, SCORE, STEP, WING } from './shared/tuning.js'
 
 const FLAG = { ALIVE: 1, FIRING: 2, BOOSTING: 4, PROTECTED: 8, BRAKING: 16, GROUND: 32 } // server schema/SkyState.ts
 const TIP = new Vector3()
@@ -70,7 +70,13 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
 
   const own = (id) => id === net.id
   const home = () => map.bases[pilots.get(net.id)?.base ?? 0]
-  const nameOf = (id) => pilots.get(id)?.name ?? 'someone'
+  // A duplicate has its owner's name in the state.
+  const nameOf = (id) => {
+    const p = pilots.get(id)
+    return !p ? 'someone' : p.leader ? `${p.name}'s duplicate` : p.name
+  }
+  // On our side: ourselves and our duplicates.
+  const friendly = (p) => own(p.id) || p.leader === net.id
 
   function dropPilot(id, p) {
     scene.remove(p.view.root)
@@ -87,7 +93,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       let p = pilots.get(id)
       if (!p) {
         p = {
-          id, name: s.name, bot: s.bot, base: s.base, track: new Track(), view: new JetView(s.paint, own(id)), pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0 },
+          id, name: s.name, bot: s.bot, leader: s.leader, maxHp: s.leader ? WING.health : HEALTH.max, base: s.base, track: new Track(), view: new JetView(s.paint, own(id)), pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0 },
           life: -1, flags: 0, hp: 0, score: 0, kills: 0, deaths: 0, streak: 0, gone: false, shown: false, dist: 0, shotWait: 0,
           trails: [fx.trails.take(TRAIL_COLOR, 0.55), fx.trails.take(TRAIL_COLOR, 0.55)], seen: false, seenWait: Math.random() * 0.3,
         }
@@ -177,12 +183,18 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     fx.explosion(at.x, at.y, at.z, 1.25)
     play.explosion(at.x, at.y, at.z, 1.3)
     if (victim) victim.gone = true
-    const mine = own(d.by) || own(d.id)
+    const mine = own(d.by) || own(d.id) || victim?.leader === net.id
+    const by = d.byWing ? `${nameOf(d.by)}'s duplicate` : nameOf(d.by)
     if (!d.by && d.weapon === 'aa') hud.feed(`${nameOf(d.baseOf)}'s base ▸ ${nameOf(d.id)}`, mine || own(d.baseOf))
-    else if (d.by) hud.feed(`${nameOf(d.by)} ${d.weapon === 'missile' ? '▲' : d.weapon === 'crash' ? '↯' : '▸'} ${nameOf(d.id)}`, mine)
+    else if (d.by) hud.feed(`${by} ${d.weapon === 'missile' ? '▲' : d.weapon === 'crash' ? '↯' : '▸'} ${nameOf(d.id)}`, mine)
     else hud.feed(`${nameOf(d.id)} crashed`, mine)
     if (d.streak >= 5 && !own(d.by)) hud.feed(`★ Bounty on ${nameOf(d.by)}: ${d.streak} in a row`, false)
-    if (own(d.by)) {
+    if (own(d.by) && (d.byWing || victim?.leader)) {
+      // Smaller news: a duplicate did it, or a duplicate is what went down.
+      play.bonus()
+      if (!d.byWing) hud.killMark()
+      hud.banner(d.byWing ? 'Your duplicate got one!' : 'Duplicate down!', `${nameOf(d.id)}  +${d.points}`)
+    } else if (own(d.by)) {
       play.takedown()
       hud.killMark()
       slow = 0.08
@@ -193,6 +205,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       play.bonus()
       hud.banner('Assist', `${nameOf(d.id)}  +${SCORE.assist}`)
     }
+    if (victim?.leader === net.id) hud.feed(`Your duplicate is back in ${WING.respawn} s`, true)
     if (own(d.id)) {
       alive = false
       cam.shake(1.6)
@@ -200,7 +213,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       const bot = pilots.get(d.by)?.bot ? ' (bot)' : ''
       if (!d.by && d.weapon === 'aa') hud.showDown('Base guns got you', 'Stay outside the red ring around other bases')
       else if (!d.by) hud.showDown('You crashed', 'Pull up a little earlier next time')
-      else hud.showDown(`${nameOf(d.by)}${bot} got you`, d.weapon === 'crash' ? `${how} while under fire` : how)
+      else hud.showDown(`${by}${bot} got you`, d.weapon === 'crash' ? `${how} while under fire` : how)
     }
   }
 
@@ -265,7 +278,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     shownBases.length = 0
     for (const p of pilots.values()) {
       const b = bases[p.base]
-      if (!b) continue
+      if (!b || p.leader) continue
       b.mine = own(p.id)
       b.dist = Math.hypot(b.x - camera.position.x, b.z - camera.position.z)
       if (b.dist < (b.mine ? 250 : 0) || (!b.mine && b.dist > 1600)) continue
@@ -273,7 +286,8 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       shownBases.push(b)
     }
   }
-  const frame = { targets, incoming, bases: shownBases, nose: { x: 0, y: 0, z: 0 }, aim: { x: 0, y: 0, z: 0 } }
+  const friends = [] // our duplicates in the air
+  const frame = { targets, friends, incoming, bases: shownBases, nose: { x: 0, y: 0, z: 0 }, aim: { x: 0, y: 0, z: 0 } }
 
   function drawPilot(p, dt, fxDt, renderTick) {
     const mine = own(p.id)
@@ -309,7 +323,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       forward(o.yaw, 0, nose)
       fx.spray(o.x - nose.x * 6, o.z - nose.z * 6, nose.x * o.speed, nose.z * o.speed)
     }
-    if (p.hp < 45 && smokeWait <= 0) {
+    if (p.hp < p.maxHp * 0.45 && smokeWait <= 0) {
       forward(o.yaw, o.pitch, nose)
       fx.smoke(o.x - nose.x * 9, o.y - nose.y * 9 + 0.6, o.z - nose.z * 9, true)
     }
@@ -359,9 +373,10 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     safe = alive && baseDistance(home(), pose) < AA.range
     for (const list of baseTargets) list.length = 0
     for (const owner of pilots.values()) {
+      if (owner.leader) continue
       const base = map.bases[owner.base]
       for (const p of pilots.values()) {
-        if (p === owner || !p.shown || (own(p.id) ? me.protect > 0 : p.flags & FLAG.PROTECTED)) continue
+        if (p.base === owner.base || !p.shown || (own(p.id) ? me.protect > 0 : p.flags & FLAG.PROTECTED)) continue
         const at = own(p.id) ? pose : p.pose
         if (baseDistance(base, at) < AA.range) baseTargets[owner.base].push(at)
       }
@@ -411,7 +426,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
 
     // Who can be shot, and who the assist would pick: the same rule as the server's.
     const s = predictor.state
-    targets.length = 0
+    targets.length = friends.length = 0
     whooshWait -= dt
     let closest = 1e9
     for (const p of pilots.values()) {
@@ -424,9 +439,15 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       t.name = p.name
       t.bot = p.bot
       t.hp = p.hp
+      t.maxHp = p.maxHp
+      t.wing = !!p.leader
       t.streak = p.streak
       t.nemesis = me?.nemesis === p.id
       t.lock = me?.lock === p.id ? Math.max(0.02, me.lockT) : 0
+      if (friendly(p)) {
+        friends.push(t)
+        continue
+      }
       p.seenWait -= dt
       if (p.seenWait <= 0) {
         // Behind a mountain: no marker. Checked a few times a second.
@@ -500,7 +521,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     let rank = 0
     if (mine) {
       rank = 1
-      for (const p of pilots.values()) if (p.score > mine.score) rank++
+      for (const p of pilots.values()) if (!p.leader && p.score > mine.score) rank++
     }
     const range = Math.hypot(pose.x, pose.z)
     frame.time = time
@@ -515,7 +536,10 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     frame.boostLock = !!s.boostLock
     frame.score = mine?.score ?? 0
     frame.rank = rank
-    frame.pilots = pilots.size
+    let players = 0
+    for (const p of pilots.values()) if (!p.leader) players++
+    frame.pilots = players
+    frame.wings = me?.wings ?? null
     frame.hp = me?.hp ?? 0
     frame.protect = me?.protect ?? 0
     frame.safe = safe
@@ -534,7 +558,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     boardWait -= dt
     if (want && (!boardShown || boardWait <= 0)) {
       boardWait = 0.4
-      hud.board([...pilots.values()].sort((a, b) => b.score - a.score || a.deaths - b.deaths).map((p) => ({ name: p.name, bot: p.bot, me: own(p.id), score: p.score, kills: p.kills, deaths: p.deaths })))
+      hud.board([...pilots.values()].filter((p) => !p.leader).sort((a, b) => b.score - a.score || a.deaths - b.deaths).map((p) => ({ name: p.name, bot: p.bot, me: own(p.id), score: p.score, kills: p.kills, deaths: p.deaths })))
     } else if (!want && boardShown) hud.board(null)
     boardShown = want
   }

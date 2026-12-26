@@ -44,6 +44,9 @@
 }
 .hud-score b { display: block; font-size: clamp(24px, 5vmin, 36px); line-height: 1; font-weight: 700; }
 .hud-score span { font-size: clamp(13px, 2.2vmin, 16px); color: #ffe27a; }
+.hud-wings { display: flex; gap: 5px; }
+.hud-wings span { min-width: 41px; padding: 3px 6px; border-radius: 10px; background: rgba(38, 150, 80, 0.75); font-size: 14px; line-height: 1.2; text-align: center; }
+.hud-wings .off { background: rgba(14, 48, 104, 0.5); color: #ffe27a; }
 .hud-feed { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: clamp(12px, 2vmin, 15px); }
 .hud-feed div { padding: 3px 10px; border-radius: 10px; background: rgba(14, 48, 104, 0.42); animation: feed 5s forwards; white-space: nowrap; }
 .hud-feed .mine { background: rgba(255, 176, 32, 0.8); }
