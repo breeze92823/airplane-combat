@@ -57,3 +57,7 @@ High 915x1069: 60 fps in all scenes, GPU 10.8-11.8 ms, at most 84 draws and 131k
 ## V4 ocean and V5 reflections, 2026-12-27
 
 High 915x1069: 60 fps in all scenes, GPU 9.9-11.6 ms (V3: 10.8-11.8; the new glow chain saves what the sea costs), at most 81 draws and 145k triangles. Medium 375x812: 60 fps, GPU 2.0-2.2 ms, at most 61 draws and 101k triangles.
+
+## V6 volumetric clouds and V7 sun shafts, 2026-12-27
+
+High 915x1069: 60 fps in all scenes, GPU 10.1-11.1 ms, at most 83 draws and 123k triangles. Medium 375x812: 60 fps, GPU 3.3-3.5 ms (soft cloud pictures blend more than the solid balls did), at most 61 draws and 77k triangles.

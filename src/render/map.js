@@ -1,12 +1,11 @@
 // Draws a map from shared/map.js: land (terrain.js), rocks, palms, huts, stunt rings, sea and clouds.
-import {
-  CircleGeometry, Color, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, TorusGeometry,
-} from 'three'
+import { CircleGeometry, Color, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, TorusGeometry } from 'three'
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { archPoints, GRID } from '../shared/map.js'
 import { mulberry32 } from '../shared/math.js'
 import { buildBases } from './base.js'
 import { Builder } from './builder.js'
+import { createClouds } from './clouds.js'
 import { createFoliage } from './foliage.js'
 import { createOcean } from './ocean.js'
 import { createTerrain } from './terrain.js'
@@ -108,38 +107,6 @@ function buildRings(scene, map) {
   return mesh
 }
 
-function buildClouds(scene, map) {
-  const puff = new IcosahedronGeometry(1, 1)
-  const material = new MeshLambertMaterial({ color: '#ffffff', emissive: '#d3e4ff', emissiveIntensity: 0.62, flatShading: true })
-  const PER = 9
-  const FAR = 16
-  const mesh = new InstancedMesh(puff, material, (map.clouds.length + FAR) * PER)
-  const rand = mulberry32(5)
-  const o = new Object3D()
-  let n = 0
-  const bank = (x, y, z, r, flat) => {
-    for (let i = 0; i < PER; i++) {
-      const a = (i / PER) * Math.PI * 2 + rand()
-      const d = i === 0 ? 0 : r * (0.35 + rand() * 0.4)
-      const s = r * (i === 0 ? 0.72 : 0.3 + rand() * 0.28)
-      o.position.set(x + Math.cos(a) * d * flat, y + (rand() - 0.4) * r * 0.3, z + Math.sin(a) * d)
-      o.rotation.set(rand() * 6, rand() * 6, 0)
-      o.scale.set(s * flat, s * 0.68, s)
-      o.updateMatrix()
-      mesh.setMatrixAt(n++, o.matrix)
-    }
-  }
-  for (const c of map.clouds) bank(c.x, c.y, c.z, c.r, 1)
-  // Scenery only, outside the arena.
-  for (let i = 0; i < FAR; i++) {
-    const a = (i / FAR) * Math.PI * 2 + rand() * 0.3
-    const d = 3400 + rand() * 900
-    bank(Math.cos(a) * d, 180 + rand() * 520, Math.sin(a) * d, 190 + rand() * 170, 1.5)
-  }
-  mesh.frustumCulled = false
-  scene.add(still(mesh))
-}
-
 // sun: direction towards it. rich: the versions for stronger devices. last: postfx.js, the frame before.
 export function createMapView(scene, map, renderer, sun, rich, last) {
   const terrain = createTerrain(scene, map, sun, rich)
@@ -149,7 +116,7 @@ export function createMapView(scene, map, renderer, sun, rich, last) {
   const foliage = createFoliage(scene, map, renderer, sun, terrain.light, rich)
   const rings = buildRings(scene, map)
   const ocean = createOcean(scene, map, sun, rich, last)
-  buildClouds(scene, map)
+  const clouds = createClouds(scene, map, renderer, sun)
   const v = map.islands.find((i) => i.kind === 'volcano')
   let vent = null
   if (v) {
@@ -163,10 +130,12 @@ export function createMapView(scene, map, renderer, sun, rich, last) {
     vent, // where the volcano smokes
     gust: foliage.gust,
     wake: ocean.wake,
+    clouds,
     update(time, camera, detail) {
       terrain.update(camera, detail)
       foliage.update(time, camera, detail)
       ocean.update(time, camera)
+      clouds.update(time, camera)
       rings.material.opacity = 0.42 + Math.sin(time * 2.4) * 0.16
     },
   }

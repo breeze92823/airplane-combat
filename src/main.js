@@ -38,10 +38,11 @@ document.body.append(renderer.domElement)
 
 const scene = new Scene()
 const camera = new PerspectiveCamera(CHASE.fov, 1, VIEW.near, VIEW.far)
-const postfx = createPostFx(renderer, scene, camera)
 const lighting = createLighting(scene, renderer)
+const postfx = createPostFx(renderer, scene, camera, lighting.sun)
 setJetEnvironment(lighting.environment)
 const mapView = createMapView(scene, CORAL_ISLES, renderer, lighting.sun, !COARSE_POINTER, postfx.last)
+postfx.setClouds(mapView.clouds)
 const shadows = createShadows(scene, CORAL_ISLES, lighting.sun)
 const fx = new Fx(scene)
 
@@ -125,8 +126,10 @@ bloxity.loadingStep('Warming up the engines')
   // Automatic quality may switch bloom and shadows off in a fight: have the shaders for that too.
   if (preset.bloom || preset.shadows) {
     lighting.setShadows(false)
+    postfx.configure({ ...preset, bloom: false })
     renderer.render(scene, camera)
     lighting.setShadows(preset.shadows)
+    postfx.configure(preset)
   }
   scene.remove(jet.root, missile)
   jet.dispose()

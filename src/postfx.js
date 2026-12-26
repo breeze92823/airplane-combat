@@ -2,9 +2,9 @@
 // glow, then one last pass that puts everything together. Lighter presets draw straight to the screen.
 // `last` is the finished scene of the frame before, at half size, with the distance in its alpha: the
 // sea looks up its reflections there.
-import { AdditiveBlending, DepthTexture, HalfFloatType, LinearFilter, Matrix4, NearestFilter, ShaderMaterial, UnsignedIntType, Vector2, WebGLRenderTarget } from 'three'
+import { AdditiveBlending, Color, DepthTexture, HalfFloatType, LinearFilter, Matrix4, NearestFilter, ShaderMaterial, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget } from 'three'
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
-import { BLOOM } from './config.js'
+import { BLOOM, RAYS, SKY } from './config.js'
 
 const VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -15,7 +15,12 @@ void main() {
 const pass = (uniforms, fragmentShader, more) => new ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...more })
 const LEVELS = 5
 
-export function createPostFx(renderer, scene, camera) {
+// sun: direction towards it.
+export function createPostFx(renderer, scene, camera, sun) {
+  let clouds = null // render/clouds.js, drawn first
+  let shafts = null // the sun shafts' target
+  const at = new Vector3()
+  const looking = new Vector3()
   let on = false
   let main = null // the scene, HDR, with depth
   let half = null // `last`
@@ -59,22 +64,46 @@ export function createPostFx(renderer, scene, camera) {
       vec3 c = at(0.0, 0.0) * 4.0 + (at(-1.0, 0.0) + at(1.0, 0.0) + at(0.0, -1.0) + at(0.0, 1.0)) * 2.0 + at(-1.0, -1.0) + at(1.0, -1.0) + at(-1.0, 1.0) + at(1.0, 1.0);
       gl_FragColor = vec4(c / 16.0 * strength, 1.0);
     }`, { blending: AdditiveBlending, transparent: true })
-  const finish = pass({ picture: { value: null }, glow: { value: null }, glowStrength: { value: BLOOM.strength } }, /* glsl */ `
-    uniform sampler2D picture, glow;
-    uniform float glowStrength;
+  // Sun shafts: from every point towards the sun, how much open sky lies on the way.
+  const rays = pass({ frame: { value: null }, cloud: { value: null }, sunAt: { value: new Vector2() }, aspect: { value: 1 } }, /* glsl */ `
+    uniform sampler2D frame, cloud;
+    uniform vec2 sunAt;
+    uniform float aspect;
+    varying vec2 vUv;
+    void main() {
+      vec2 step_ = (sunAt - vUv) / ${RAYS.samples.toFixed(1)};
+      float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      vec2 uv = vUv + step_ * j;
+      float sum = 0.0, weight = 1.0;
+      for (int i = 0; i < ${RAYS.samples}; i++) {
+        vec2 in_ = step(vec2(0.0), uv) * step(uv, vec2(1.0));
+        float open = in_.x * in_.y * step(50000.0, texture2D(frame, uv).a) * (1.0 - texture2D(cloud, uv).a);
+        vec2 d = (uv - sunAt) * vec2(aspect, 1.0);
+        sum += open * exp(-dot(d, d) * 5.0) * weight;
+        weight *= 0.965;
+        uv += step_;
+      }
+      vec2 d = (vUv - sunAt) * vec2(aspect, 1.0);
+      gl_FragColor = vec4(vec3(sum / ${RAYS.samples.toFixed(1)} * exp(-length(d) * 1.1)), 1.0);
+    }`)
+  const finish = pass({ rays: { value: null }, raysStrength: { value: 0 }, sunColor: { value: new Color(SKY.sunColor) }, picture: { value: null }, glow: { value: null }, glowStrength: { value: BLOOM.strength } }, /* glsl */ `
+    uniform sampler2D picture, glow, rays;
+    uniform float glowStrength, raysStrength;
+    uniform vec3 sunColor;
     varying vec2 vUv;
     #include <common>
     void main() {
       vec3 c = texture2D(picture, vUv).rgb + texture2D(glow, vUv).rgb * glowStrength;
+      if (raysStrength > 0.0) c += sunColor * texture2D(rays, vUv).r * raysStrength;
       gl_FragColor = vec4(c, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`, { toneMapped: true })
 
   function drop() {
-    for (const t of [main, half, ...chain]) t?.dispose()
+    for (const t of [main, half, shafts, ...chain]) t?.dispose()
     main?.depthTexture.dispose()
-    main = half = null
+    main = half = shafts = null
     chain = []
   }
   function build(samples) {
@@ -84,6 +113,7 @@ export function createPostFx(renderer, scene, camera) {
     main = new WebGLRenderTarget(w, h, { type: HalfFloatType, samples, depthTexture: new DepthTexture(w, h, UnsignedIntType) })
     half = new WebGLRenderTarget(w >> 1, h >> 1, { type: HalfFloatType, depthBuffer: false, minFilter: NearestFilter, magFilter: NearestFilter })
     for (let i = 1; i <= LEVELS; i++) chain.push(new WebGLRenderTarget(Math.max(2, w >> i), Math.max(2, h >> i), { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }))
+    shafts = new WebGLRenderTarget(Math.max(2, w >> 2), Math.max(2, h >> 2), { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter })
     last.color.value = half.texture
     last.on.value = 0 // nothing in it yet
   }
@@ -96,9 +126,11 @@ export function createPostFx(renderer, scene, camera) {
 
   return {
     last,
+    setClouds: (c) => (clouds = c),
     // preset: a graphicsPreset() result (bloom + antialias decide the setup).
     configure(preset) {
       on = !!preset.bloom
+      clouds?.setVolumetric(on, preset.cloudSteps)
       samples = preset.antialias ? 4 : 0
       last.on.value = 0
       if (on) build(samples)
@@ -112,6 +144,7 @@ export function createPostFx(renderer, scene, camera) {
     render() {
       if (!on) return renderer.render(scene, camera)
       const auto = renderer.autoClear
+      clouds.prepare(camera)
       renderer.setRenderTarget(main)
       renderer.render(scene, camera)
       renderer.autoClear = false
@@ -138,6 +171,17 @@ export function createPostFx(renderer, scene, camera) {
         up.uniforms.texel.value.set(1 / chain[i].width, 1 / chain[i].height)
         up.uniforms.strength.value = BLOOM.spread
         draw(up, chain[i - 1])
+      }
+      const facing = camera.getWorldDirection(looking).dot(sun)
+      finish.uniforms.raysStrength.value = RAYS.strength * Math.min(1, Math.max(0, (facing - 0.25) / 0.35))
+      if (finish.uniforms.raysStrength.value > 0) {
+        at.copy(camera.position).addScaledVector(sun, 1000).project(camera)
+        rays.uniforms.sunAt.value.set(at.x * 0.5 + 0.5, at.y * 0.5 + 0.5)
+        rays.uniforms.aspect.value = camera.aspect
+        rays.uniforms.frame.value = half.texture
+        rays.uniforms.cloud.value = clouds.picture.value
+        draw(rays, shafts)
+        finish.uniforms.rays.value = shafts.texture
       }
       finish.uniforms.picture.value = main.texture
       finish.uniforms.glow.value = chain[0].texture

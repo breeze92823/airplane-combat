@@ -84,9 +84,12 @@ export const MATERIAL_PBR = { PLAYER: { roughness: 0.7, metalness: 0 } }
 export const GRAPHICS_PRESETS = {
   Low: { land: 0.55, antialias: false, dpr: 1, bloom: false, shadows: false, particles: 0.4, lod: 160 },
   Medium: { land: 0.75, antialias: false, dpr: 1.25, bloom: false, shadows: false, particles: 0.7, lod: 260 },
-  High: { land: 1, antialias: true, dpr: 2, bloom: true, shadows: true, particles: 1, lod: 420 },
-  Ultra: { land: 1.4, antialias: true, dpr: 2, bloom: true, shadows: true, particles: 1, lod: 700 },
+  High: { cloudSteps: 9, land: 1, antialias: true, dpr: 2, bloom: true, shadows: true, particles: 1, lod: 420 },
+  Ultra: { cloudSteps: 15, land: 1.4, antialias: true, dpr: 2, bloom: true, shadows: true, particles: 1, lod: 700 },
 }
+
+// Sun shafts (postfx.js): quarter-size, only drawn while the sun is somewhere in front.
+export const RAYS = { strength: 0.95, samples: 28 }
 
 // Bloom (postfx.js): only HDR-bright pixels glow (tracers, flames, explosions, lava).
 export const BLOOM = { strength: 0.32, spread: 0.75, threshold: 1.6 }
