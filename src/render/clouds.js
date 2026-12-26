@@ -93,7 +93,8 @@ export function createClouds(scene, map, renderer, sun) {
   // --- Pictures ----------------------------------------------------------------------------------
   const S = 256
   const album = new WebGLRenderTarget(S * VARIANTS, S, { type: HalfFloatType, depthBuffer: false, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true })
-  {
+  // Also after the graphics chip was reset, which empties the album.
+  function takePictures() {
     const shot = new ShaderMaterial({
       uniforms: common, vertexShader: FLAT, depthTest: false, depthWrite: false, toneMapped: false,
       fragmentShader: /* glsl */ `
@@ -119,6 +120,7 @@ export function createClouds(scene, map, renderer, sun) {
     renderer.setRenderTarget(null)
     shot.dispose()
   }
+  takePictures()
   const all = [...far, ...balls]
   const place = new InstancedBufferAttribute(new Float32Array(all.length * 4), 4).setUsage(DynamicDrawUsage)
   const look = new InstancedBufferAttribute(new Float32Array(all.length * 2), 2).setUsage(DynamicDrawUsage)
@@ -272,6 +274,10 @@ export function createClouds(scene, map, renderer, sun) {
       return volumetric
     },
     picture: layer.material.uniforms.cloud, // of this frame; its alpha is what the clouds cover
+    restore() {
+      takePictures()
+      marcher.uniforms.trust.value = 0
+    },
     // The own jet tears a hole that closes again.
     pierce(p, dt) {
       if (!volumetric) return

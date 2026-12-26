@@ -81,3 +81,17 @@ High 915x1069: GPU 11.4-12.6 ms, at most 100 draws and 124k triangles. Medium 37
 ## V13 sound, 2026-12-27
 
 High 915x1069 with sound on, whole benchmark: loudest sample 0.58 of 1, never clipped, at most 12 of 32 voices busy, CPU 3.0-3.4 ms per frame (V12 without sound: 2.9-3.3).
+
+## V14 final check, 2026-12-27
+
+The browser refreshed at 55.6-57 fps that evening (empty page), so 57 is the best possible here.
+
+| Preset, pixels | | Launch | Sea | Canyon | Dogfight | Clouds |
+|---|---|---|---|---|---|---|
+| High + auto, 1920x1080 | fps | 57 | 57 | 57 | 53 | 57 |
+| | CPU / GPU ms | 3.8 / 11.5 | 3.7 / 12.6 | 3.5 / 11.9 | 4.8 / 15.2 | 3.5 / 13.0 |
+| Medium, 375x812 | fps | 57 | 58 | 57 | 57 | 57 |
+| | CPU / GPU ms | 2.4 / 2.5 | 2.5 / 2.4 | 2.3 / 2.5 | 2.2 / 2.5 | 2.2 / 2.4 |
+| Low, 375x812 | fps | 57 | 57 | 57 | 57 | 57 |
+
+Most draws and triangles: High 110 and 131k, Medium 77 and 84k. Ready to play (`ready` mark): 1.8 s High, 1.2 s phone settings, on this laptop. Download 303 kB zipped plus the fonts. Three minutes online with 100 ms lag: steady frame rate, memory, textures and shaders constant, no errors. Graphics loss and recovery tested on High and Medium. **Not measured: a real phone.**

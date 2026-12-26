@@ -37,8 +37,10 @@ vec3 panelNormal(vec3 n, vec2 tilt) {
 }
 `
 
+const all = new Set()
 export function setJetEnvironment(texture) {
   environment = texture
+  for (const m of all) m.envMap = texture
 }
 
 // A material per jet, since each has its own `motion`. They all share one compiled program.
@@ -73,5 +75,7 @@ export function createJetMaterial() {
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor * (vSurf.w > 0.5 ? 0.35 + power * power * 3.4 : vSurf.w * 5.0);')
   }
   m.userData = { motion, power }
+  all.add(m)
+  m.addEventListener('dispose', () => all.delete(m))
   return m
 }

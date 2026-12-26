@@ -138,6 +138,7 @@ bloxity.loadingStep('Warming up the engines')
   jet.dispose()
 }
 
+performance.mark('ready') // everything is built; see BENCHMARKS.md
 bloxity.loadingStep('Finding a sky')
 net.connect()
 
@@ -155,6 +156,25 @@ function describe() {
   }
 }
 
+// Phones take the graphics chip away from pages now and then. three.js brings back what it uploaded;
+// what was drawn once at load, we draw again.
+let lost = false
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault()
+  lost = true
+  hud.status('One moment…')
+})
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  setTimeout(() => {
+    setJetEnvironment(lighting.restore())
+    mapView.restore()
+    built = ''
+    applyQuality()
+    lost = false
+    hud.status('')
+  })
+})
+
 let last = performance.now()
 let frames = 0
 let since = last
@@ -163,6 +183,7 @@ renderer.setAnimationLoop(() => {
   const ms = now - last
   const dt = Math.min(ms / 1000, 0.25)
   last = now
+  if (lost) return
   if (autoQuality && game.playing && governor.frame(ms)) applyQuality()
   bench?.before(ms)
   game.update(dt)

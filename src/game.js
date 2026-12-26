@@ -168,7 +168,9 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     alive = m.alive
   }
 
+  // In a hidden tab time stands still for the effects: they would all go off together on return.
   function boom(x, y, z, size) {
+    if (document.hidden) return
     const land = map.heightAt(x, z)
     fx.explosion(x, y, z, size, Math.max(0, land), land < 0)
   }
@@ -195,7 +197,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
       play.explosion(d.x, d.y, d.z, 0.7)
     } else if (type === 'flare') {
       const p = pilots.get(d.id)
-      if (!p) return
+      if (!p || document.hidden) return
       const at = own(d.id) ? pose : p.pose
       forward(at.yaw, at.pitch, nose)
       fx.flares(at, nose.x, nose.y, nose.z)
@@ -209,8 +211,9 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     } else if (type === 'cash') {
       if (d.amount) play.cash()
       hud.cash(d.amount, d.repeat ? 'same player again' : { assist: 'assist', balloon: 'balloon', tank: 'fuel tank', cargo: 'cargo' }[d.kind] ?? '')
-    } else if (type === 'pop') world.targets.pop(d.i)
-    else if (type === 'down') onDown(d)
+    } else if (type === 'pop') {
+      if (!document.hidden) world.targets.pop(d.i)
+    } else if (type === 'down') onDown(d)
   }
 
   function onDown(d) {
@@ -365,6 +368,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     if (!p.leader && ground) busy[p.base] = parked ? 1 : 2
     shadows.add(o, p.dist, mine && preset().shadows)
     const steam = p.dist < 500 && !ground ? p.view.steam(o, dt, time, camera, sun, rich && preset().bloom, p.dist, boosting) : 0
+    if (ground || p.dist >= 500) p.view.dry()
     if (steam > 0.05 && smokeWait <= 0) {
       forward(o.yaw, o.pitch, nose)
       for (const side of [-4.5, 4.5]) {

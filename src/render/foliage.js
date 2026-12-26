@@ -51,9 +51,9 @@ function swaying(params, soft) {
 }
 
 // One picture of every kind, side by side.
-function takePictures(renderer, shapes, sun) {
-  const S = 256
-  const target = new WebGLRenderTarget(S * KINDS.length, S, { type: HalfFloatType, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true, samples: 4 })
+const S = 256
+const createAlbum = () => new WebGLRenderTarget(S * KINDS.length, S, { type: HalfFloatType, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true, samples: 4 })
+function takePictures(renderer, target, shapes, sun) {
   const scene = new Scene()
   const light = new DirectionalLight(SKY.sunColor, SKY.sunIntensity)
   light.position.set(0.5, sun.y, 0.7)
@@ -88,7 +88,6 @@ function takePictures(renderer, shapes, sun) {
   renderer.setClearColor(was.color, was.alpha)
   renderer.autoClear = was.auto
   material.dispose()
-  return target.texture
 }
 
 function createPictures(texture, plants) {
@@ -216,7 +215,9 @@ function createGrass(map, light, most) {
 export function createFoliage(scene, map, renderer, sun, light, rich) {
   const shapes = KINDS.map((k, i) => k.build(31 + i))
   const plants = KINDS.map((k, i) => scatter(map, k, 99 + i * 7, light))
-  const pictures = createPictures(takePictures(renderer, shapes, sun), plants)
+  const album = createAlbum()
+  takePictures(renderer, album, shapes, sun)
+  const pictures = createPictures(album.texture, plants)
   scene.add(pictures)
   const model = swaying({ vertexColors: true, side: DoubleSide }, 1)
   const near = KINDS.map((k, i) => {
@@ -272,6 +273,7 @@ export function createFoliage(scene, map, renderer, sun, light, rich) {
 
   let gust = 0
   return {
+    restore: () => takePictures(renderer, album, shapes, sun),
     // A jet close to the ground bends what is around it. Called for every jet, every frame.
     gust(x, y, z, speed) {
       if (gust >= GUSTS || y > 420) return

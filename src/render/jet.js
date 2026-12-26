@@ -200,6 +200,14 @@ export class JetView {
     return on ? 0 : Math.max(this.pull, cone)
   }
 
+  // On the ground or far away: no vapor.
+  dry() {
+    this.pull = this.cone = this.lastSpeed = 0
+    if (!this.vapor?.visible) return
+    this.vapor.visible = false
+    vapors.delete(this)
+  }
+
   // pose: { x, y, z, yaw, pitch, roll, speed }
   update(pose, dt, time, { boosting, braking, protect, ground, distance, lod }) {
     const r = this.root

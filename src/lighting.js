@@ -56,21 +56,29 @@ export function createLighting(scene, renderer) {
   Object.assign(sun.shadow.camera, { left: -SHADOW.reach, right: SHADOW.reach, top: SHADOW.reach, bottom: -SHADOW.reach, near: 10, far: SHADOW.above + SHADOW.below })
 
   // Mirrored at full strength the deep blue of the sky and sea would turn every grey navy.
-  const bake = new Scene()
   const pale = new Color(SKY.horizon).multiplyScalar(0.8)
-  material.uniforms.top.value.lerp(pale, 0.55)
+  const bake = new Scene()
   bake.add(new Mesh(sky.geometry, material))
   // Below the horizon the shiny things mirror the sea.
-  const sea = new Mesh(new SphereGeometry(RADIUS * 0.98, 24, 8, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48), new MeshBasicMaterial({ color: new Color(SEA.deep).lerp(new Color('#8fa3ad'), 0.6).multiplyScalar(0.6), side: BackSide, fog: false }))
-  bake.add(sea)
-  const pmrem = new PMREMGenerator(renderer)
-  scene.environment = pmrem.fromScene(bake, 0, 1, RADIUS * 2).texture
+  bake.add(new Mesh(
+    new SphereGeometry(RADIUS * 0.98, 24, 8, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48),
+    new MeshBasicMaterial({ color: new Color(SEA.deep).lerp(new Color('#8fa3ad'), 0.6).multiplyScalar(0.6), side: BackSide, fog: false }),
+  ))
+  function mirror() {
+    material.uniforms.top.value.lerp(pale, 0.55)
+    const pmrem = new PMREMGenerator(renderer)
+    const texture = pmrem.fromScene(bake, 0, 1, RADIUS * 2).texture
+    pmrem.dispose()
+    material.uniforms.top.value.set(SKY.zenith)
+    return texture
+  }
+  scene.environment = mirror()
   scene.environmentIntensity = SKY.envIntensity
-  pmrem.dispose()
-  material.uniforms.top.value.set(SKY.zenith)
 
   return {
     environment: scene.environment,
+    // After the graphics chip was reset. Returns the new environment.
+    restore: () => (scene.environment = mirror()),
     sun: dir, // towards it
     setShadows(on) {
       sun.castShadow = on

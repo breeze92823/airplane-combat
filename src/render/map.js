@@ -96,6 +96,11 @@ export function createMapView(scene, map, renderer, sun, rich, last) {
     gust: foliage.gust,
     wake: ocean.wake,
     clouds,
+    // After the graphics chip was reset: what was drawn at load has to be drawn again.
+    restore() {
+      clouds.restore()
+      foliage.restore()
+    },
     // clock: the server's time in s, which the ships sail by.
     update(time, camera, detail, clock = time) {
       places.update(time, clock)
