@@ -1,70 +1,18 @@
-// Draws a map from shared/map.js: land, rocks, palms, huts, stunt rings, sea and clouds.
+// Draws a map from shared/map.js: land (terrain.js), rocks, palms, huts, stunt rings, sea and clouds.
 import {
   CircleGeometry, Color, DataTexture, IcosahedronGeometry, InstancedMesh, LinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   Object3D, RGBAFormat, ShaderMaterial, TorusGeometry, UniformsLib, UniformsUtils,
 } from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { SEA } from '../config.js'
-import { archPoints } from '../shared/map.js'
+import { archPoints, GRID } from '../shared/map.js'
 import { mulberry32 } from '../shared/math.js'
 import { buildBases } from './base.js'
 import { Builder } from './builder.js'
+import { createTerrain } from './terrain.js'
 
-const CELL = 20 // m per land quad
-const HALF = 2000
-const CHUNK = 1000
-
-const lambert = new MeshLambertMaterial({ vertexColors: true })
+const HALF = GRID.half
 const C = (hex) => new Color(hex)
-const PALETTE = {
-  sand: C('#ffe2a0'), grass: C('#86dd58'), grass2: C('#5fc64b'), high: C('#3fa84a'),
-  cliff: C('#e59a68'), cliff2: C('#c9794f'), ash: C('#7c6470'), ash2: C('#5d4a5c'), rim: C('#4a3946'),
-}
-
-function buildLand(scene, map) {
-  const n = (HALF * 2) / CELL + 1
-  const heights = new Float32Array(n * n)
-  const at = (i, j) => heights[j * n + i]
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) heights[j * n + i] = map.heightAt(i * CELL - HALF, j * CELL - HALF)
-  const rand = mulberry32(3)
-  const chunks = new Map()
-  const color = new Color()
-  const volcano = map.islands.find((v) => v.kind === 'volcano')
-  const paint = (p, q, r) => {
-    const y = (p[1] + q[1] + r[1]) / 3
-    const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2]
-    const vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2]
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx
-    const flat = Math.abs(ny) / Math.hypot(nx, ny, nz)
-    const far = volcano ? Math.hypot(p[0] - volcano.x, p[2] - volcano.z) : 1e9
-    if (y < 6) color.copy(PALETTE.sand)
-    else if (far < volcano.r * 0.55 && y > 150) color.copy(y > 400 ? PALETTE.rim : PALETTE.ash).lerp(PALETTE.ash2, rand())
-    else if (flat < 0.72) color.copy(PALETTE.cliff).lerp(PALETTE.cliff2, rand())
-    else color.copy(PALETTE.grass).lerp(y > 90 ? PALETTE.high : PALETTE.grass2, rand() * 0.8)
-    return color.clone().multiplyScalar(0.95 + rand() * 0.1)
-  }
-  for (let j = 0; j < n - 1; j++) {
-    for (let i = 0; i < n - 1; i++) {
-      const h = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]
-      if (Math.max(...h) < -7) continue
-      const x = i * CELL - HALF
-      const z = j * CELL - HALF
-      const p = [[x, h[0], z], [x + CELL, h[1], z], [x + CELL, h[2], z + CELL], [x, h[3], z + CELL]]
-      const key = `${Math.floor((x + HALF) / CHUNK)},${Math.floor((z + HALF) / CHUNK)}`
-      let b = chunks.get(key)
-      if (!b) chunks.set(key, (b = new Builder()))
-      // Split along the flatter diagonal, so ridges stay ridges.
-      if (Math.abs(h[0] - h[2]) < Math.abs(h[1] - h[3])) {
-        b.tri(p[0], p[2], p[1], paint(p[0], p[2], p[1]))
-        b.tri(p[0], p[3], p[2], paint(p[0], p[3], p[2]))
-      } else {
-        b.tri(p[0], p[3], p[1], paint(p[0], p[3], p[1]))
-        b.tri(p[1], p[3], p[2], paint(p[1], p[3], p[2]))
-      }
-    }
-  }
-  for (const b of chunks.values()) scene.add(still(new Mesh(b.build(), lambert)))
-}
 
 function still(o) {
   o.updateMatrix()
@@ -72,7 +20,7 @@ function still(o) {
   return o
 }
 
-function buildRocks(scene, map) {
+function buildRocks(scene, map, material) {
   const b = new Builder()
   const rand = mulberry32(21)
   const tint = (hex) => () => C(hex).multiplyScalar(0.86 + rand() * 0.24)
@@ -113,8 +61,7 @@ function buildRocks(scene, map) {
     })
     b.tube(rings, (i, k) => (i === 6 ? C('#7bd455') : colour(i, k)))
   }
-  const mesh = still(new Mesh(b.build(), lambert))
-  scene.add(mesh)
+  scene.add(still(new Mesh(toCreasedNormals(b.build(), 0.75), material)))
 }
 
 function buildPlants(scene, map) {
@@ -286,9 +233,10 @@ function buildClouds(scene, map) {
   scene.add(still(mesh))
 }
 
-export function createMapView(scene, map) {
-  buildLand(scene, map)
-  buildRocks(scene, map)
+// sun: direction towards it. rich: relief on the ground, for stronger devices.
+export function createMapView(scene, map, sun, rich) {
+  const terrain = createTerrain(scene, map, sun, rich)
+  buildRocks(scene, map, terrain.rock)
   buildBases(scene, map)
   buildPlants(scene, map)
   const rings = buildRings(scene, map)
@@ -305,7 +253,8 @@ export function createMapView(scene, map) {
   }
   return {
     vent, // where the volcano smokes
-    update(time) {
+    update(time, camera, detail) {
+      terrain.update(camera, detail)
       sea.uniforms.time.value = time % 1000
       rings.material.opacity = 0.42 + Math.sin(time * 2.4) * 0.16
     },

@@ -41,7 +41,7 @@ const camera = new PerspectiveCamera(CHASE.fov, 1, VIEW.near, VIEW.far)
 const postfx = createPostFx(renderer, scene, camera)
 const lighting = createLighting(scene, renderer)
 setJetEnvironment(lighting.environment)
-const mapView = createMapView(scene, CORAL_ISLES)
+const mapView = createMapView(scene, CORAL_ISLES, lighting.sun, !COARSE_POINTER)
 const shadows = createShadows(scene, CORAL_ISLES, lighting.sun)
 const fx = new Fx(scene)
 
@@ -185,4 +185,4 @@ window.addEventListener('beforeunload', () => {
 })
 
 // Dev only: __game in the console.
-if (import.meta.env.DEV) window.__game = { game, net, renderer, scene, camera, hud, fx, inputState, applySetting, get governor() { return governor } }
+if (import.meta.env.DEV) window.__game = { game, mapView, net, renderer, scene, camera, hud, fx, inputState, applySetting, get governor() { return governor } }

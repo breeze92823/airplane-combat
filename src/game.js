@@ -551,7 +551,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, hud, touc
     fight = Math.max(0, fight - dt)
     updateAudio(camera, alive && !walk.on ? { speed: s.speed, boosting: wasBoosting } : null, fight > 0 || (me?.warn && alive) ? 1 : closest < 500 && alive ? 0.45 : 0)
     fx.update(fxDt, camera)
-    mapView.update(time)
+    mapView.update(time, camera, preset().land)
 
     hurtGlow = Math.max(0, hurtGlow - dt * 1.8)
     cloudGlow = lerp(cloudGlow, map.inCloud(camera.position) ? 0.55 : 0, 1 - Math.exp(-6 * dt))

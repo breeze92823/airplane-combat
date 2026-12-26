@@ -26,6 +26,9 @@ export const SKY = {
 // keeps the depth buffer fine enough for shorelines on the other side of the map.
 export const FOG = { near: 900, far: 4600 }
 export const VIEW = { near: 1.5, far: 9000 }
+// The land (render/terrain.js). lod: m up to which the full and the half detail are drawn, times the
+// preset's `land`.
+export const TERRAIN = { texture: 512, lod: [420, 1250] }
 export const SEA = { size: 8500, deep: '#0f86dc', shallow: '#4fe3e0', foam: '#ffffff' }
 
 // The shadow map around the own jet (lighting.js): half its width, how far the light stands off, m.
@@ -77,12 +80,12 @@ export const PLAYER_DIMS = { radius: 0.75, height: 1.8 } // m
 export const MATERIAL_PBR = { PLAYER: { roughness: 0.7, metalness: 0 } }
 
 // --- Graphics presets, picked by the Bloxity graphics_quality setting ----------
-// lod: m to the simplest jet model; the full one is drawn up to 0.4 of it. shadows: a real shadow map. particles: share of the smoke and debris drawn.
+// lod: m to the simplest jet model; the full one is drawn up to 0.4 of it. shadows: a real shadow map. land: how far terrain detail reaches. particles: share of the smoke and debris drawn.
 export const GRAPHICS_PRESETS = {
-  Low: { antialias: false, dpr: 1, bloom: false, shadows: false, particles: 0.4, lod: 160 },
-  Medium: { antialias: false, dpr: 1.25, bloom: false, shadows: false, particles: 0.7, lod: 260 },
-  High: { antialias: true, dpr: 2, bloom: true, shadows: true, particles: 1, lod: 420 },
-  Ultra: { antialias: true, dpr: 2, bloom: true, shadows: true, particles: 1, lod: 700 },
+  Low: { land: 0.55, antialias: false, dpr: 1, bloom: false, shadows: false, particles: 0.4, lod: 160 },
+  Medium: { land: 0.75, antialias: false, dpr: 1.25, bloom: false, shadows: false, particles: 0.7, lod: 260 },
+  High: { land: 1, antialias: true, dpr: 2, bloom: true, shadows: true, particles: 1, lod: 420 },
+  Ultra: { land: 1.4, antialias: true, dpr: 2, bloom: true, shadows: true, particles: 1, lod: 700 },
 }
 
 // Bloom (postfx.js): only HDR-bright pixels glow (tracers, flames, explosions, lava).
@@ -92,14 +95,14 @@ export const BLOOM = { strength: 0.55, radius: 0.4, threshold: 1.6 }
 // is capped there: bloom is a full-screen blur, and DPR 3 renders 9x the pixels.
 export const COARSE_POINTER = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 export const DEFAULT_GRAPHICS = COARSE_POINTER ? 'Medium' : 'High'
-export const MOBILE_GRAPHICS_CAP = { dpr: 1.5, particles: 0.7, lod: 260 }
+export const MOBILE_GRAPHICS_CAP = { land: 0.75, dpr: 1.5, particles: 0.7, lod: 260 }
 
 // The preset to render with on this device. name: a key of GRAPHICS_PRESETS.
 export function graphicsPreset(name) {
   const p = GRAPHICS_PRESETS[name]
   if (!COARSE_POINTER) return p
   const cap = MOBILE_GRAPHICS_CAP
-  return { ...p, dpr: Math.min(p.dpr, cap.dpr), bloom: false, shadows: false, particles: Math.min(p.particles, cap.particles), lod: Math.min(p.lod, cap.lod) }
+  return { ...p, dpr: Math.min(p.dpr, cap.dpr), bloom: false, shadows: false, particles: Math.min(p.particles, cap.particles), lod: Math.min(p.lod, cap.lod), land: Math.min(p.land, cap.land) }
 }
 
 // Automatic quality (quality.js): the chosen preset is the best it gives, this is how it backs off.

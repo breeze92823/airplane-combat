@@ -35,3 +35,17 @@ Same laptop, same limits. Triangles go up by at most 40k (more jet detail, and t
 | | CPU / GPU ms | 1.7 / 2.1 | 1.7 / 2.0 | 1.6 / 1.9 | 1.6 / 1.9 | 1.4 / 1.8 |
 
 Most draw calls and triangles in a scene: High 1920x1080 110 and 150k; Medium 375x812 69 and 120k (limits: 250 and 500k; 120 and 150k). A 2048 shadow map cost no more GPU time than the 1024 one used, only memory.
+
+## V2 terrain, 2026-12-27
+
+Taken in turns with V1 on the same evening (other programs were busy, so only the runs made on a quiet machine count).
+
+| Preset, pixels | | Launch | Sea | Canyon | Dogfight | Clouds |
+|---|---|---|---|---|---|---|
+| High, 915x1069 | fps | 60 | 60 | 60 | 60 | 60 |
+| | GPU ms, V1 | 10.5 | 10.4 | 10.2 | 10.0 | 9.5 |
+| | GPU ms, V2 | 10.8 | 10.7 | 10.8 | 10.6 | 10.5 |
+| High + auto, 1920x1080 | fps | 60 | 58 | 60 | 60 | 60 |
+| Medium, 375x812 | fps | 60 | 60 | 60 | 60 | 60 |
+
+Medium 375x812 at most 58 draw calls and 114k triangles. Baking heights, light, chunks and textures adds about 0.8 s to loading on this laptop.
