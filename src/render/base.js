@@ -1,9 +1,10 @@
 // Draws the home bases. The solid boxes come from shared/map.js (BASE_PARTS), so what you see is
-// what you hit; everything else is paint and trim. One draw call per base.
-import { Mesh, MeshLambertMaterial } from 'three'
+// what you hit; everything else is paint and trim. One draw call per base, one for all gun barrels.
+import { CylinderGeometry, DoubleSide, DynamicDrawUsage, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D } from 'three'
 import { PAINTS } from '../config.js'
-import { BASE_PADS, BASE_PARK, BASE_PARTS } from '../shared/map.js'
-import { BASE } from '../shared/tuning.js'
+import { BASE_GUNS, BASE_PADS, BASE_PARK, BASE_PARTS, baseToWorld, GUN_Y } from '../shared/map.js'
+import { clamp, pitchOf, wrapAngle, yawOf } from '../shared/math.js'
+import { AA, BASE } from '../shared/tuning.js'
 import { Builder } from './builder.js'
 
 const material = new MeshLambertMaterial({ vertexColors: true })
@@ -56,6 +57,13 @@ function buildBase([main, accent]) {
   b.box([tower.x, roof - 9, tower.z], [tower.w + 0.8, 2, tower.d + 0.8], main)
   b.box([tower.x, roof - 1.6, tower.z], [tower.w + 1.6, 1.8, tower.d + 1.6], main)
   b.pole([tower.x, roof - 1, tower.z], [tower.x, roof + 9, tower.z], 0.35, 0.15, '#9aa5b8', 5)
+
+  // Gun turrets; their barrels move, see createBaseGuns.
+  BASE_GUNS.forEach((_, i) => {
+    const p = BASE_PARTS[`gun${i}`]
+    b.box([p.x, p.y - 1.5, p.z], [p.w, p.h - 3, p.d], '#6c7890', { top: 0.8 })
+    b.box([p.x, TOP + 1, p.z], [p.w + 1.5, 2, p.d + 1.5], main)
+  })
   return b.build()
 }
 
@@ -67,5 +75,89 @@ export function buildBases(scene, map) {
     mesh.updateMatrix()
     mesh.matrixAutoUpdate = false
     scene.add(mesh)
+  }
+}
+
+const BURST = 0.1 // s between two shots of one gun
+const TURN = 5 // rad/s
+
+// The barrels: they follow strangers and fire at them. This is only the show; the server deals the
+// damage by the same distances (shared/tuning.js AA).
+export function createBaseGuns(scene, map, fx, play) {
+  const b = new Builder()
+  b.box([0, 0, 0.6], [4.6, 3.4, 5], '#4a556c', { top: 0.8 })
+  for (const x of [-1.2, 1.2]) {
+    b.pole([x, 0.3, -1], [x, 0.3, -9], 0.5, 0.38, '#363c4e', 6)
+    b.pole([x, 0.3, -8.2], [x, 0.3, -9.6], 0.7, 0.7, '#ff5a4a', 6)
+  }
+  const guns = map.bases.flatMap((base) => BASE_GUNS.map((g) => ({ base: base.index, ...baseToWorld(base, g.x, g.z), home: base.yaw, yaw: base.yaw, pitch: 0.35, wait: Math.random() * BURST })))
+  const mesh = new InstancedMesh(b.build(), material, guns.length)
+  mesh.instanceMatrix.setUsage(DynamicDrawUsage)
+  mesh.frustumCulled = false
+  scene.add(mesh)
+
+  // The edge of the danger zone: a red curtain on the sea, around the nearest foreign base only.
+  const curtain = new Mesh(
+    new CylinderGeometry(AA.range, AA.range, 70, 72, 1, true).translate(0, 35, 0),
+    new MeshBasicMaterial({ color: '#ff3b30', transparent: true, opacity: 0, depthWrite: false, side: DoubleSide }),
+  )
+  curtain.visible = false
+  scene.add(curtain)
+
+  const o = new Object3D()
+  o.rotation.order = 'YXZ'
+  let sound = 0
+  return {
+    // targets: per base index, the strangers in its range ({ x, y, z, yaw, pitch, speed }).
+    update(dt, time, targets) {
+      sound -= dt
+      guns.forEach((g, i) => {
+        const list = targets[g.base]
+        const t = list.length ? list[i % list.length] : null
+        let yaw = g.home + Math.sin(time * 0.4 + i) * 0.9
+        let pitch = 0.35
+        let dist = 0
+        if (t) {
+          // Lead the target by the tracers' flight time.
+          dist = Math.hypot(t.x - g.x, t.y - GUN_Y, t.z - g.z)
+          const lead = (dist / 980) * t.speed
+          const x = t.x - Math.sin(t.yaw) * Math.cos(t.pitch) * lead - g.x
+          const y = t.y + Math.sin(t.pitch) * lead - GUN_Y
+          const z = t.z - Math.cos(t.yaw) * Math.cos(t.pitch) * lead - g.z
+          yaw = yawOf(x, z)
+          pitch = clamp(pitchOf(x, y, z), -0.1, 1.5)
+        }
+        const off = wrapAngle(yaw - g.yaw)
+        g.yaw = wrapAngle(g.yaw + clamp(off, -TURN * dt, TURN * dt))
+        g.pitch += clamp(pitch - g.pitch, -TURN * dt, TURN * dt)
+        g.wait -= dt
+        if (t && g.wait <= 0 && Math.abs(off) < 0.25) {
+          g.wait = BURST
+          const a = g.yaw + (Math.random() - 0.5) * 0.03
+          const e = g.pitch + (Math.random() - 0.5) * 0.03
+          const dx = -Math.sin(a) * Math.cos(e)
+          const dy = Math.sin(e)
+          const dz = -Math.cos(a) * Math.cos(e)
+          fx.shoot(g.x + dx * 10, GUN_Y + dy * 10, g.z + dz * 10, dx, dy, dz)
+          if (sound <= 0) {
+            sound = 0.07
+            play.flak(g.x, GUN_Y, g.z)
+          }
+        }
+        o.position.set(g.x, GUN_Y, g.z)
+        o.rotation.set(g.pitch, g.yaw, 0)
+        o.updateMatrix()
+        mesh.setMatrixAt(i, o.matrix)
+      })
+      mesh.instanceMatrix.needsUpdate = true
+    },
+    // base: the nearest foreign base, dist: m from its middle.
+    danger(base, dist) {
+      const near = clamp((AA.warn + 500 - dist) / 500, 0, 1)
+      curtain.visible = near > 0
+      if (!curtain.visible) return
+      curtain.position.set(base.x, 0, base.z)
+      curtain.material.opacity = near * 0.32
+    },
   }
 }

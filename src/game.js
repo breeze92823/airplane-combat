@@ -4,12 +4,14 @@ import { inputState, press, resetAim, stepInput, updateInput } from './input.js'
 import { createFlightCamera } from './flightCamera.js'
 import { Predictor } from './net/predict.js'
 import { TickClock, Track } from './net/interp.js'
+import { createBaseGuns } from './render/base.js'
 import { JetView, missileGeometry, missileMaterial } from './render/jet.js'
 import { play, updateAudio } from './audio.js'
 import { gunDirection, pickAssist } from './shared/combat.js'
+import { baseDistance } from './shared/map.js'
 import { isBoosting } from './shared/flight.js'
 import { clamp, forward, lerp } from './shared/math.js'
-import { ARENA, ASSIST, BASE, BTN, GROUND, GUN, SCORE, STEP } from './shared/tuning.js'
+import { AA, ARENA, ASSIST, BASE, BTN, GROUND, GUN, SCORE, STEP } from './shared/tuning.js'
 
 const FLAG = { ALIVE: 1, FIRING: 2, BOOSTING: 4, PROTECTED: 8, BRAKING: 16, GROUND: 32 } // server schema/SkyState.ts
 const TIP = new Vector3()
@@ -28,6 +30,8 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
   missileMesh.frustumCulled = false
   missileMesh.count = 0
   scene.add(missileMesh)
+  const baseGuns = createBaseGuns(scene, map, fx, play)
+  const baseTargets = map.bases.map(() => [])
   const dummy = new Object3D()
   dummy.rotation.order = 'YXZ'
 
@@ -50,6 +54,9 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
   let smokeWait = 0
   let volcanoWait = 0
   let wasBoosting = false
+  let wasOnGround = false
+  let safe = false // inside the own base: out of reach, guns off
+  let danger = 0 // 1 = close to another base's guns, 2 = under their fire
   let wasHot = 0
   let boardOpen = false
   let boardShown = false
@@ -62,6 +69,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
   })
 
   const own = (id) => id === net.id
+  const home = () => map.bases[pilots.get(net.id)?.base ?? 0]
   const nameOf = (id) => pilots.get(id)?.name ?? 'someone'
 
   function dropPilot(id, p) {
@@ -170,7 +178,8 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     play.explosion(at.x, at.y, at.z, 1.3)
     if (victim) victim.gone = true
     const mine = own(d.by) || own(d.id)
-    if (d.by) hud.feed(`${nameOf(d.by)} ${d.weapon === 'missile' ? '▲' : d.weapon === 'crash' ? '↯' : '▸'} ${nameOf(d.id)}`, mine)
+    if (!d.by && d.weapon === 'aa') hud.feed(`${nameOf(d.baseOf)}'s base ▸ ${nameOf(d.id)}`, mine || own(d.baseOf))
+    else if (d.by) hud.feed(`${nameOf(d.by)} ${d.weapon === 'missile' ? '▲' : d.weapon === 'crash' ? '↯' : '▸'} ${nameOf(d.id)}`, mine)
     else hud.feed(`${nameOf(d.id)} crashed`, mine)
     if (d.streak >= 5 && !own(d.by)) hud.feed(`★ Bounty on ${nameOf(d.by)}: ${d.streak} in a row`, false)
     if (own(d.by)) {
@@ -187,9 +196,10 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     if (own(d.id)) {
       alive = false
       cam.shake(1.6)
-      const how = { guns: 'with guns', missile: 'with a missile', crash: 'You hit the scenery' }[d.weapon]
+      const how = { guns: 'with guns', missile: 'with a missile', crash: 'You hit the scenery', aa: 'with help from base guns' }[d.weapon]
       const bot = pilots.get(d.by)?.bot ? ' (bot)' : ''
-      if (!d.by) hud.showDown('You crashed', 'Pull up a little earlier next time')
+      if (!d.by && d.weapon === 'aa') hud.showDown('Base guns got you', 'Stay outside the red ring around other bases')
+      else if (!d.by) hud.showDown('You crashed', 'Pull up a little earlier next time')
       else hud.showDown(`${nameOf(d.by)}${bot} got you`, d.weapon === 'crash' ? `${how} while under fire` : how)
     }
   }
@@ -200,7 +210,9 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     predictor.step(input)
     net.send(input)
     wasBoosting = s.ground === GROUND.ROLLING
-    if (s.ground) return
+  }
+  // The stick is ours. Seen per frame, not per step: the server's answer can be what ends the take-off.
+  function airborne(s) {
     resetAim(s.yaw, s.pitch)
     if (hinted) return
     hinted = true
@@ -212,6 +224,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     const input = stepInput(inputState.touch && !!onTarget, view)
     const s = predictor.state
     if (s.ground) return taxi(input, s)
+    if (baseDistance(home(), s) < AA.range) input.buttons &= ~BTN.FIRE // the server does the same
     if (input.buttons & 2 && !(me.lockT >= 0.999 && me.missiles > 0)) play.denied()
     else if (input.buttons & 2) play.missile()
     const wasRolling = s.rollT > 0
@@ -280,7 +293,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       boosting,
       ground,
       braking: parked || (mine ? inputState.throttle < 0 : !!(p.flags & FLAG.BRAKING)),
-      protect: !ground && (mine ? me.protect > 0 : !!(p.flags & FLAG.PROTECTED)),
+      protect: !ground && (mine ? me.protect > 0 || safe : !!(p.flags & FLAG.PROTECTED)),
       distance: p.dist,
       lod: mine ? 1e9 : preset().lod,
     })
@@ -339,6 +352,31 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     missileMesh.instanceMatrix.needsUpdate = true
   }
 
+  // Points the base guns at whoever they are shooting at, and tells how close we are to them.
+  function watchBases(dt) {
+    let nearest = null
+    let dist = 1e9
+    safe = alive && baseDistance(home(), pose) < AA.range
+    for (const list of baseTargets) list.length = 0
+    for (const owner of pilots.values()) {
+      const base = map.bases[owner.base]
+      for (const p of pilots.values()) {
+        if (p === owner || !p.shown || (own(p.id) ? me.protect > 0 : p.flags & FLAG.PROTECTED)) continue
+        const at = own(p.id) ? pose : p.pose
+        if (baseDistance(base, at) < AA.range) baseTargets[owner.base].push(at)
+      }
+      if (own(owner.id) || !me) continue
+      const d = baseDistance(base, pose)
+      if (d < dist) {
+        dist = d
+        nearest = base
+      }
+    }
+    danger = !alive || predictor.state.ground ? 0 : dist < AA.range ? 2 : dist < AA.warn ? 1 : 0
+    baseGuns.update(dt, time, baseTargets)
+    baseGuns.danger(nearest, dist)
+  }
+
   function update(dt) {
     time += dt
     const now = performance.now()
@@ -354,6 +392,9 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
         fly(renderTick)
       }
     }
+    const onGround = alive && predictor.state.ground > 0
+    if (wasOnGround && alive && !onGround) airborne(predictor.state)
+    wasOnGround = onGround
     if (alive) predictor.draw(owed / STEP, dt, pose)
 
     slow = Math.max(0, slow - dt)
@@ -366,6 +407,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     }
     for (const p of pilots.values()) drawPilot(p, dt, fxDt, renderTick)
     drawMissiles(fxDt, renderTick)
+    watchBases(fxDt)
 
     // Who can be shot, and who the assist would pick: the same rule as the server's.
     const s = predictor.state
@@ -406,7 +448,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       if (s.ground) resetAim(s.yaw, s.pitch) // the camera waits straight behind the jet
       gunDirection(s, inputState.aimYaw, inputState.aimPitch, gun)
       const t = pickAssist(pose, gun, targets, inputState.touch ? ASSIST.touch : ASSIST.desktop, GUN.range * 0.96)
-      if (t && t.seen && !t.safe && !s.ground) onTarget = t
+      if (t && t.seen && !t.safe && !safe) onTarget = t
       forward(pose.yaw, pose.pitch, nose)
       for (const k of ['x', 'y', 'z']) {
         frame.nose[k] = pose[k] + nose[k] * 500
@@ -445,9 +487,10 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       play.lock(me.lockT)
     }
     warnBeep -= dt
-    if (me.warn && warnBeep <= 0) {
-      warnBeep = me.warn === 2 ? 0.24 : 0.6
-      play.warning(me.warn === 2)
+    const urgent = me.warn === 2 || danger === 2
+    if ((me.warn || danger) && warnBeep <= 0) {
+      warnBeep = urgent ? 0.24 : 0.6
+      play.warning(urgent)
     }
   }
 
@@ -475,13 +518,14 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     frame.pilots = pilots.size
     frame.hp = me?.hp ?? 0
     frame.protect = me?.protect ?? 0
+    frame.safe = safe
     frame.missiles = me?.missiles ?? 0
     frame.lock = me?.lock ? me.lockT : 0
     frame.flare = me?.flare ?? 0
     frame.respawn = me?.respawn ?? 0
     frame.hurt = hurtGlow
     frame.cloud = cloudGlow
-    frame.warning = !frame.alive ? '' : incoming.length ? (me.flare > 0 ? 'Missile! Turn hard' : 'Missile! Drop flares') : s.auto ? 'Autopilot: turning back' : range > ARENA.warn ? 'Leaving the arena' : me.warn === 1 ? 'Someone is locking on' : ''
+    frame.warning = !frame.alive ? '' : danger === 2 ? 'Base guns! Get out' : incoming.length ? (me.flare > 0 ? 'Missile! Turn hard' : 'Missile! Drop flares') : s.auto ? 'Autopilot: turning back' : danger ? 'Enemy base ahead! Turn away' : range > ARENA.warn ? 'Leaving the arena' : me.warn === 1 ? 'Someone is locking on' : ''
     hud.draw(camera, frame, dt)
     touchUi.update({ missiles: frame.missiles, locked: frame.lock >= 0.999 && frame.missiles > 0, flare: frame.flare, incoming: incoming.length > 0, parked: frame.ground })
 

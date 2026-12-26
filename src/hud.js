@@ -87,12 +87,20 @@ export function createHud({ onScoreTap, onLaunch }) {
     // Each part of the HUD moves below the toolbar or chat only where they really reach it: the score
     // is narrow, the kill feed wider, and the messages in the middle may have to fit beside the chat.
     const below = (left) => areas.reduce((y, a) => (a.left + a.width > left ? Math.max(y, a.top + a.height) : y), 0)
-    const side = areas.reduce((x, a) => Math.max(x, a.left + a.width), 0) + 8
+    const reach = (list) => list.reduce((x, a) => Math.max(x, a.left + a.width), 0) + 8
+    let side = reach(areas)
+    let mid = 0
+    if (w - side * 2 < 230) {
+      // Phones held sideways: under the toolbar, a low strip, but still beside the chat.
+      const strips = areas.filter((a) => a.top + a.height <= 70)
+      side = reach(areas.filter((a) => !strips.includes(a)))
+      mid = strips.reduce((y, a) => Math.max(y, a.top + a.height), 0)
+    }
     const beside = w - side * 2 >= 230
     root.style.setProperty('--ui-top', `${below(w - 106)}px`)
     // No room beside the chat (phones held upright): below it, and below two lines of kill feed.
     root.classList.toggle('narrow', !beside)
-    root.style.setProperty('--ui-mid', `${beside ? 0 : below(w * 0.2) + 58}px`)
+    root.style.setProperty('--ui-mid', `${beside ? mid : below(w * 0.2) + 58}px`)
     root.style.setProperty('--mid-width', beside ? `${w - side * 2}px` : '92vw')
     feed.style.marginTop = '0'
     const clash = below(w - 230) - feed.getBoundingClientRect().top
@@ -331,7 +339,7 @@ export function createHud({ onScoreTap, onLaunch }) {
       vitals.hidden = !f.alive || f.ground
       launch.hidden = !f.parked
       setBar(health, f.hp / HEALTH.max)
-      setText(health.text, f.protect > 0 ? `Shield ${Math.ceil(f.protect)}` : String(Math.ceil(f.hp)))
+      setText(health.text, f.safe ? 'Home: safe, guns off' : f.protect > 0 ? `Shield ${Math.ceil(f.protect)}` : String(Math.ceil(f.hp)))
       health.b.classList.toggle('low', f.hp < 35)
       setBar(boost, f.boost)
       boost.b.classList.toggle('locked', f.boostLock)

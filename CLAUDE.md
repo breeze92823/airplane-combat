@@ -2,7 +2,7 @@
 
 Multiplayer arcade dogfighting for Bloxity. The build plan is `../FIGHTER_JET_PROMPT.md` (phases, rules, numbers); project-wide rules are in `../CLAUDE.md`. **Phase 1 is done** (flight, guns, missiles, flares, bots, one map, one jet, HUD, touch, sound); Phase 2 is next.
 
-- **Bases update** (agreed after Phase 1, replaces the 16-player rooms of the build plan). Done: 5-player rooms, one home base each, start and respawn parked on the own runway, LAUNCH. Next, in order: anti-aircraft guns and base safety (warn 800 m, kill inside 450 m, no shooting out), 2 duplicate jets per player, Cash per takedown, landing and walking (`deck/`).
+- **Bases update** (agreed after Phase 1, replaces the 16-player rooms of the build plan). Done: 5-player rooms, one home base each, start and respawn parked on the own runway, LAUNCH; anti-aircraft guns and base safety (`AA` in tuning.js). Next, in order: 2 duplicate jets per player, Cash per takedown, landing and walking (`deck/`).
 - Server: `../Jet-clash-backend` (Colyseus, see its CLAUDE.md). It decides everything; this client predicts its own jet and draws the rest.
 - Both repos were copied from Base-Game and their `origin` still points there: **do not push**. Ask before creating repos, pushing or deploying.
 - Never any Gems/Bux code or prices. Never bind P or Enter. Escape opens the portal menu.
@@ -20,6 +20,7 @@ Multiplayer arcade dogfighting for Bloxity. The build plan is `../FIGHTER_JET_PR
 - `game.js` ties it together per frame; `main.js` boots; `config.js` all non-gameplay settings; `env.js` the only source of Bloxity URLs; `bloxity.js` the only caller of the SDK (never throws).
 - `input.js` / `touch.js`: mouse moves the aim; sticks and keys push it off the nose. One-shot actions (missile, flare, roll) wait for the next simulation step. Where pointer lock is refused, and before the first click, the cursor's place on screen steers.
 - On the ground (`GROUND` in tuning.js, the flight state's `ground`): parked until `BTN.LAUNCH`, then `stepFlight` flies the take-off itself, so it is predicted like everything else. No weapons and no damage until airborne.
+- Base guns: the server deals the damage; `render/base.js` `createBaseGuns` only plays the show from the same distances. `map.steerClear` bends a heading around the bases' guns: the autopilot (in `flight.js`) and the bots use it.
 - `render/`: `builder.js` flat-shaded vertex-colour geometry, `jet.js` (2 LODs, one draw call per body), `pilot.js` own Bloxity avatar in the cockpit, `map.js`, `base.js`, `fx.js` pooled puffs, tracers, rings, contrails. No allocation in the frame loop. No shadow maps.
 - `hud.js` + `hud.css`: DOM panels + one canvas for markers. Kept out of Bloxity's reserved areas; nothing in the top-left.
 - `audio.js`: everything synthesised, calm + combat music layers. `flightCamera.js`: chase camera, honours `prefers-reduced-motion`.

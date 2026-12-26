@@ -163,6 +163,13 @@ export const play = {
     const p = place(x, y, z, 130)
     if (p) hiss('bandpass', 1300, 400, 0.08, 0.22, p)
   }),
+  // Base guns: deeper than a jet's, heard from further off.
+  flak: guard((x, y, z) => {
+    const p = place(x, y, z, 260)
+    if (!p) return
+    hiss('lowpass', 1100, 160, 0.13, 0.4, p)
+    tone('square', 130, 48, 0.09, 0.14, p)
+  }),
   // Each hit in a row ticks a little higher.
   hit: guard(() => {
     const now = ctx.currentTime
