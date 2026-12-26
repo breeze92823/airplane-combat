@@ -69,3 +69,7 @@ High 915x1069: 60 fps in all scenes, GPU 11.0-12.4 ms, at most 83 draws and 104k
 ## V10 areas and ships, 2026-12-27
 
 High 915x1069: 60 fps in all scenes, GPU 11.0-12.2 ms, at most 91 draws and 117k triangles. Medium 375x812: 60 fps, GPU 2.2-2.3 ms, at most 68 draws and 77k triangles.
+
+## V11 lens and final look, 2026-12-27
+
+High 915x1069: 60 fps in all scenes, GPU 10.3-11.6 ms, at most 93 draws and 117k triangles. Medium only gains one sprite.

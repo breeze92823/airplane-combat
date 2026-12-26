@@ -656,6 +656,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     on: { patch: onPatch, me: onMe, event: onEvent },
     toggleBoard: () => (boardOpen = !boardOpen),
     focus: pose, // where the own jet is drawn
+    get heat() { return alive && me ? (wasBoosting ? 1 : 0.45) : 0 },
     get playing() {
       return !!me
     },

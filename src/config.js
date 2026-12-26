@@ -89,7 +89,10 @@ export const GRAPHICS_PRESETS = {
 }
 
 // Sun shafts (postfx.js): quarter-size, only drawn while the sun is somewhere in front.
-export const RAYS = { strength: 0.95, samples: 28 }
+export const RAYS = { strength: 0.6, samples: 28 }
+
+// The lens (postfx.js): sideways streaks of bright lights, reflections of the sun, dark corners.
+export const LENS = { streak: 0.16, flare: 0.05, vignette: 0.42 }
 
 // Bloom (postfx.js): only HDR-bright pixels glow (tracers, flames, explosions, lava).
 export const BLOOM = { strength: 0.32, spread: 0.75, threshold: 1.6 }

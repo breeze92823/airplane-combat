@@ -12,6 +12,7 @@ import { createMapView } from './render/map.js'
 import { Fx } from './render/fx.js'
 import { JetView, missileGeometry, missileMaterial } from './render/jet.js'
 import { setJetEnvironment } from './render/jetMaterial.js'
+import { createSunGlow } from './render/sunGlow.js'
 import { createShadows } from './render/shadows.js'
 import { loadOwnPilot } from './render/pilot.js'
 import { createHud } from './hud.js'
@@ -43,6 +44,7 @@ const postfx = createPostFx(renderer, scene, camera, lighting.sun)
 setJetEnvironment(lighting.environment)
 const mapView = createMapView(scene, CORAL_ISLES, renderer, lighting.sun, !COARSE_POINTER, postfx.last)
 postfx.setClouds(mapView.clouds)
+const sunGlow = createSunGlow(scene, lighting.sun)
 const shadows = createShadows(scene, CORAL_ISLES, lighting.sun)
 const fx = new Fx(scene, COARSE_POINTER ? 1100 : 3200, lighting.sun)
 
@@ -75,6 +77,7 @@ function applyQuality() {
   preset = level.preset
   fx.density = preset.particles
   lighting.setShadows(preset.shadows)
+  sunGlow.mesh.visible = !preset.bloom
   renderer.setPixelRatio(level.dpr)
   const need = `${preset.bloom} ${preset.antialias}`
   if (need !== built) postfx.configure(preset)
@@ -164,6 +167,8 @@ renderer.setAnimationLoop(() => {
   bench?.before(ms)
   game.update(dt)
   lighting.update(camera, game.focus)
+  sunGlow.update(now / 1000, camera)
+  postfx.heat(game.focus, game.heat)
   renderer.info.reset()
   postfx.render()
   bench?.after()
@@ -200,6 +205,7 @@ if (import.meta.env.DEV) {
     camera.updateMatrixWorld()
     lighting.update(camera, game.focus)
     mapView.update(time, camera, preset.land)
+    sunGlow.update(time, camera)
     renderer.info.reset()
     postfx.render()
     return [renderer.info.render.triangles, renderer.info.render.calls]
