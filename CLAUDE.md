@@ -2,7 +2,7 @@
 
 Multiplayer arcade dogfighting for Bloxity. The build plan is `../FIGHTER_JET_PROMPT.md` (phases, rules, numbers); project-wide rules are in `../CLAUDE.md`. **Phase 1 is done** (flight, guns, missiles, flares, bots, one map, one jet, HUD, touch, sound); Phase 2 is next.
 
-- **Bases update** (agreed after Phase 1, replaces the 16-player rooms of the build plan). Done: 5-player rooms, one home base each, start and respawn parked on the own runway, LAUNCH; anti-aircraft guns and base safety (`AA` in tuning.js); 2 duplicate jets per player (`WING`). Next, in order: Cash per takedown (the score rules in `takeDown` already split duplicate, bot and player), landing and walking (`deck/`).
+- **Bases update** (agreed after Phase 1, replaces the 16-player rooms of the build plan). Done: 5-player rooms, one home base each, start and respawn parked on the own runway, LAUNCH; anti-aircraft guns and base safety (`AA` in tuning.js); 2 duplicate jets per player (`WING`); money per takedown (`CASH`, shown as $; nothing to buy yet and not saved until identity exists). Next: landing and walking (`deck/`).
 - Server: `../Jet-clash-backend` (Colyseus, see its CLAUDE.md). It decides everything; this client predicts its own jet and draws the rest.
 - GitHub: `breeze92823/airplane-combat` (client) and `breeze92823/airplane-combat-backend` (server), both public. Game slug and hosting id: `airplane-combat`. Ask before pushing or deploying.
 - Never any Gems/Bux code or prices. Never bind P or Enter. Escape opens the portal menu.

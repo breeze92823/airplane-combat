@@ -44,6 +44,11 @@
 }
 .hud-score b { display: block; font-size: clamp(24px, 5vmin, 36px); line-height: 1; font-weight: 700; }
 .hud-score span { font-size: clamp(13px, 2.2vmin, 16px); color: #ffe27a; }
+/* Money and duplicates: stacked, side by side where height is short. */
+.hud-purse { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.hud-money { min-width: 88px; padding: 3px 12px; border-radius: 12px; background: rgba(255, 196, 40, 0.95); color: #4a2f00; font-size: clamp(16px, 2.8vmin, 20px); font-weight: 700; line-height: 1.25; text-align: right; text-shadow: none; }
+.hud-money.bump { animation: bump 0.45s; }
+@keyframes bump { 35% { transform: scale(1.18); } }
 .hud-wings { display: flex; gap: 5px; }
 .hud-wings span { min-width: 41px; padding: 3px 6px; border-radius: 10px; background: rgba(38, 150, 80, 0.75); font-size: 14px; line-height: 1.2; text-align: center; }
 .hud-wings .off { background: rgba(14, 48, 104, 0.5); color: #ffe27a; }
@@ -65,6 +70,11 @@
 .hud-banner small { display: block; font-size: 0.52em; color: #ffe27a; }
 .hud-banner.pop { animation: pop 1.9s forwards; }
 @keyframes pop { 0% { opacity: 0; transform: scale(0.6); } 9% { opacity: 1; transform: scale(1.12); } 16%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.hud-pops { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.hud-pops div { font-size: clamp(22px, 4.6vmin, 34px); font-weight: 700; line-height: 1.15; color: #ffd43a; text-shadow: 0 2px 0 rgba(70, 40, 0, 0.75), 0 0 8px rgba(70, 40, 0, 0.45); animation: cash 2.2s forwards; }
+.hud-pops small { margin-left: 8px; font-size: 0.55em; color: #fff; }
+.hud-pops .none { font-size: clamp(15px, 3vmin, 22px); color: #dfe8f7; }
+@keyframes cash { 0% { opacity: 0; transform: translateY(14px) scale(0.7); } 10% { opacity: 1; transform: scale(1.15); } 18%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-14px); } }
 .hud-warn {
   display: inline-block;
   margin-top: 8px;
@@ -186,5 +196,6 @@ body.parked .hud-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(20
 @media (max-height: 500px) {
   .hud-feed div:nth-child(n + 4) { display: none; }
   .hud-top { top: calc(var(--ui-mid) + 6px); }
+  .hud-purse { flex-direction: row-reverse; align-items: center; }
 }
-@media (prefers-reduced-motion: reduce) { .hud-banner.pop { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .hud-banner.pop, .hud-pops div, .hud-money.bump { animation: none; } }

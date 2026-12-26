@@ -2,12 +2,12 @@
 //   status(text)           '' = connected
 //   patch(state)           20 times a second
 //   me(m)                  this player's private numbers (SkyRoom.ts sendMe)
-//   event(type, data)      spawn, hit, hurt, bonus, down, flare, boom
+//   event(type, data)      spawn, hit, hurt, bonus, cash, down, flare, boom
 import { Client } from '@colyseus/sdk'
 import * as bloxity from '../bloxity.js'
 import { bloxityEnv } from '../env.js'
 
-const EVENTS = ['spawn', 'hit', 'hurt', 'bonus', 'down', 'flare', 'boom']
+const EVENTS = ['spawn', 'hit', 'hurt', 'bonus', 'cash', 'down', 'flare', 'boom']
 const GIVE_UP_MS = 60_000
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 

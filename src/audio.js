@@ -190,6 +190,12 @@ export const play = {
     tone('sine', 990, 990, 0.12, 0.16)
     tone('sine', 1485, 1485, 0.2, 0.13, sfx, ctx.currentTime + 0.07)
   }),
+  // Money: two coins.
+  cash: guard(() => {
+    const t = ctx.currentTime + 0.16
+    tone('triangle', 1568, 1568, 0.07, 0.13, sfx, t)
+    tone('triangle', 2093, 2093, 0.22, 0.13, sfx, t + 0.07)
+  }),
   hurt: guard(() => {
     hiss('lowpass', 900, 200, 0.14, 0.4)
     tone('square', 120, 60, 0.1, 0.12)

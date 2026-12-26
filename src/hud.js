@@ -33,8 +33,11 @@ export function createHud({ onScoreTap, onLaunch }) {
     e.preventDefault()
     onScoreTap()
   })
+  const purse = el('div', 'hud-purse', right)
+  const money = el('div', 'hud-money', purse)
+  money.hidden = true
   // The two duplicates: here, or how long until they are back.
-  const wings = el('div', 'hud-wings', right)
+  const wings = el('div', 'hud-wings', purse)
   wings.setAttribute('aria-label', 'Your duplicates')
   const wingChips = [el('span', '', wings), el('span', '', wings)]
   const feed = el('div', 'hud-feed', right)
@@ -43,6 +46,7 @@ export function createHud({ onScoreTap, onLaunch }) {
 
   const top = el('div', 'hud-top', root)
   const banner = el('div', 'hud-banner', top)
+  const pops = el('div', 'hud-pops', top)
   const warn = el('div', 'hud-warn', top)
   warn.hidden = true
 
@@ -362,6 +366,8 @@ export function createHud({ onScoreTap, onLaunch }) {
       // Panels: the page is only touched when a value changes.
       setText(scoreValue, f.score.toLocaleString('en'))
       setText(rank, f.rank ? `${f.rank} of ${f.pilots}` : '')
+      money.hidden = f.cash === null
+      if (f.cash !== null) setText(money, `$${f.cash.toLocaleString('en')}`)
       wings.hidden = !f.wings?.length
       f.wings?.forEach((wait, i) => {
         if (!wingChips[i]) return
@@ -403,6 +409,18 @@ export function createHud({ onScoreTap, onLaunch }) {
       void banner.offsetWidth // restart the animation
       banner.classList.add('pop')
       bannerTimer = 1.9
+    },
+    // Money earned. note: why it is less, or what for.
+    cash(amount, note = '') {
+      const d = el('div', amount ? '' : 'none', null, amount ? `+$${amount}` : 'No pay')
+      if (note) el('small', '', d, note)
+      pops.append(d)
+      while (pops.children.length > 3) pops.firstChild.remove()
+      setTimeout(() => d.remove(), 2200)
+      if (!amount) return
+      money.classList.remove('bump')
+      void money.offsetWidth // restart the animation
+      money.classList.add('bump')
     },
     feed(line, mine) {
       const d = el('div', mine ? 'mine' : '', null, line)

@@ -11,7 +11,7 @@ import { gunDirection, pickAssist } from './shared/combat.js'
 import { baseDistance } from './shared/map.js'
 import { isBoosting } from './shared/flight.js'
 import { clamp, forward, lerp } from './shared/math.js'
-import { AA, ARENA, ASSIST, BASE, BTN, GROUND, GUN, HEALTH, SCORE, STEP, WING } from './shared/tuning.js'
+import { AA, ARENA, ASSIST, BASE, BTN, GROUND, GUN, HEALTH, STEP, WING } from './shared/tuning.js'
 
 const FLAG = { ALIVE: 1, FIRING: 2, BOOSTING: 4, PROTECTED: 8, BRAKING: 16, GROUND: 32 } // server schema/SkyState.ts
 const TIP = new Vector3()
@@ -172,8 +172,11 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       play.bonus()
       if (d.kind === 'close') {
         play.whoosh()
-        hud.banner('Close call!', `+${d.points}`)
-      } else hud.banner(d.name, `Stunt route  +${d.points}`)
+        hud.banner('Close call!', `+${d.points} points`)
+      } else hud.banner(d.name, `Stunt route  +${d.points} points`)
+    } else if (type === 'cash') {
+      if (d.amount) play.cash()
+      hud.cash(d.amount, d.repeat ? 'same player again' : d.kind === 'assist' ? 'assist' : '')
     } else if (type === 'down') onDown(d)
   }
 
@@ -193,17 +196,17 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
       // Smaller news: a duplicate did it, or a duplicate is what went down.
       play.bonus()
       if (!d.byWing) hud.killMark()
-      hud.banner(d.byWing ? 'Your duplicate got one!' : 'Duplicate down!', `${nameOf(d.id)}  +${d.points}`)
+      hud.banner(d.byWing ? 'Your duplicate got one!' : 'Duplicate down!', nameOf(d.id))
     } else if (own(d.by)) {
       play.takedown()
       hud.killMark()
       slow = 0.08
       const extra = [d.payback && 'Payback', d.bounty && 'Bounty collected', STREAK_NAMES[d.streak]].filter(Boolean)
-      hud.banner(extra.length ? extra.join('  ·  ') : 'Takedown!', `${nameOf(d.id)}  +${d.points}`)
+      hud.banner(extra.length ? extra.join('  ·  ') : 'Takedown!', nameOf(d.id))
       if (d.streak) play.streak(d.streak)
     } else if (d.assists.includes(net.id)) {
       play.bonus()
-      hud.banner('Assist', `${nameOf(d.id)}  +${SCORE.assist}`)
+      hud.banner('Assist', nameOf(d.id))
     }
     if (victim?.leader === net.id) hud.feed(`Your duplicate is back in ${WING.respawn} s`, true)
     if (own(d.id)) {
@@ -540,6 +543,7 @@ export function createGame({ scene, camera, map, mapView, fx, hud, touchUi, net,
     for (const p of pilots.values()) if (!p.leader) players++
     frame.pilots = players
     frame.wings = me?.wings ?? null
+    frame.cash = me?.cash ?? null
     frame.hp = me?.hp ?? 0
     frame.protect = me?.protect ?? 0
     frame.safe = safe
