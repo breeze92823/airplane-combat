@@ -1,13 +1,14 @@
 // Draws the home bases. The solid boxes come from shared/map.js (BASE_PARTS), so what you see is
 // what you hit; everything else is paint and trim. One draw call per base, one for all gun barrels.
-import { CylinderGeometry, DoubleSide, DynamicDrawUsage, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D } from 'three'
+import { CylinderGeometry, DoubleSide, DynamicDrawUsage, InstancedMesh, Mesh, MeshBasicMaterial, Object3D } from 'three'
 import { PAINTS } from '../config.js'
 import { BASE_GUNS, BASE_PADS, BASE_PARK, BASE_PARTS, baseToWorld, GUN_Y } from '../shared/map.js'
 import { clamp, pitchOf, wrapAngle, yawOf } from '../shared/math.js'
 import { AA, BASE } from '../shared/tuning.js'
 import { Builder } from './builder.js'
+import { platedMaterial } from './places.js'
 
-const material = new MeshLambertMaterial({ vertexColors: true })
+const material = platedMaterial()
 const WHITE = '#f7f9ff'
 const TARMAC = '#5b6780'
 const DECK = '#a9b7cc'
@@ -57,6 +58,23 @@ function buildBase([main, accent]) {
   b.box([tower.x, roof - 9, tower.z], [tower.w + 0.8, 2, tower.d + 0.8], main)
   b.box([tower.x, roof - 1.6, tower.z], [tower.w + 1.6, 1.8, tower.d + 1.6], main)
   b.pole([tower.x, roof - 1, tower.z], [tower.x, roof + 9, tower.z], 0.35, 0.15, '#9aa5b8', 5)
+
+  // Life on deck: fuel tanks and pipes, crates, a mast with a wind sock, railings, floodlights.
+  for (const z of [22, 32]) {
+    b.pole([-44, TOP + 3.2, z - 3.6], [-44, TOP + 3.2, z + 3.6], 2.6, 2.6, WHITE, 12)
+    b.pole([-44, TOP + 3.2, z - 0.6], [-44, TOP + 3.2, z + 0.6], 2.75, 2.75, accent, 12)
+    b.box([-44, TOP + 0.7, z], [4, 1.4, 6], '#6c7890')
+  }
+  b.pole([-40, TOP + 0.4, 18], [-40, TOP + 0.4, 46], 0.3, 0.3, '#ffb720', 5)
+  for (const [x, z, h, c] of [[-46, -62, 1, main], [-46, -55.5, 1, '#9aa5b8'], [-46, -58.8, 2, accent], [-42.5, -58, 1, main], [47, 68, 1, main], [47, 61, 1, accent]]) b.box([x, TOP + h * 3 - 1.5, z], [3.2, 3, 6], c)
+  b.pole([46, TOP, -90], [46, TOP + 11, -90], 0.25, 0.18, WHITE, 5)
+  b.pole([46, TOP + 10.4, -90], [46, TOP + 9.6, -84.5], 1, 0.5, '#ff8f3a', 7)
+  for (let z = -125; z <= 125; z += 10) for (const x of [-54.6, 54.6]) b.pole([x, TOP, z], [x, TOP + 2, z], 0.12, 0.12, WHITE, 4)
+  for (const x of [-54.6, 54.6]) b.box([x, TOP + 2, 0], [0.16, 0.16, 250], WHITE)
+  for (const [x, z] of [[-50, -100], [50, -40], [-50, 50], [50, 124]]) {
+    b.pole([x, TOP, z], [x, TOP + 15, z], 0.35, 0.25, '#9aa5b8', 5)
+    b.box([x, TOP + 15, z], [3.4, 1.4, 1], '#fff3c4')
+  }
 
   // Gun turrets; their barrels move, see createBaseGuns.
   BASE_GUNS.forEach((_, i) => {

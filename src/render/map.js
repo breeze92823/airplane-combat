@@ -1,5 +1,5 @@
 // Draws a map from shared/map.js: land (terrain.js), rocks, palms, huts, stunt rings, sea and clouds.
-import { CircleGeometry, Color, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, TorusGeometry } from 'three'
+import { CircleGeometry, Color, Mesh, MeshBasicMaterial, TorusGeometry } from 'three'
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { archPoints, GRID } from '../shared/map.js'
 import { mulberry32 } from '../shared/math.js'
@@ -8,6 +8,7 @@ import { Builder } from './builder.js'
 import { createClouds } from './clouds.js'
 import { createFoliage } from './foliage.js'
 import { createOcean } from './ocean.js'
+import { createPlaces } from './places.js'
 import { createTerrain } from './terrain.js'
 
 const HALF = GRID.half
@@ -63,42 +64,6 @@ function buildRocks(scene, map, material) {
   scene.add(still(new Mesh(toCreasedNormals(b.build(), 0.75), material)))
 }
 
-function buildHuts(scene, map) {
-  const hut = (() => {
-    const b = new Builder()
-    b.box([0, 2, 0], [9, 8, 8], '#fff4dc')
-    b.pole([0, 6, 0], [0, 12, 0], 8, 0.3, '#ff6f61', 4)
-    b.box([0, 1, 4.1], [2.4, 5, 0.3], '#7a5236')
-    return b.build()
-  })()
-  const rand = mulberry32(99)
-  const o = new Object3D()
-  const scatter = (geometry, count, ok, scale) => {
-    const mesh = new InstancedMesh(geometry, plantMaterial, count)
-    let n = 0
-    for (let tries = 0; n < count && tries < count * 60; tries++) {
-      const isl = map.islands[Math.floor(rand() * map.islands.length)]
-      const a = rand() * Math.PI * 2
-      const d = Math.sqrt(rand()) * isl.r * 1.1
-      const x = isl.x + Math.cos(a) * d
-      const z = isl.z + Math.sin(a) * d
-      const y = map.heightAt(x, z)
-      const slope = Math.max(Math.abs(map.heightAt(x + 8, z) - y), Math.abs(map.heightAt(x, z + 8) - y)) / 8
-      if (!ok(y, slope)) continue
-      o.position.set(x, y, z)
-      o.rotation.set(0, rand() * 7, 0)
-      o.scale.setScalar(scale * (0.8 + rand() * 0.5))
-      o.updateMatrix()
-      mesh.setMatrixAt(n++, o.matrix)
-    }
-    mesh.count = n
-    mesh.computeBoundingSphere()
-    scene.add(still(mesh))
-  }
-  const plantMaterial = new MeshLambertMaterial({ vertexColors: true, side: 2 })
-  scatter(hut, 26, (y, s) => y > 5 && y < 40 && s < 0.12, 1.3)
-}
-
 // Yellow rings mark the stunt routes.
 function buildRings(scene, map) {
   const rings = map.routes.flatMap((r) => r.gates.map((g) => new TorusGeometry(g.r * 0.62, 1.1, 5, 40).rotateY(g.yaw).translate(g.x, g.y, g.z)))
@@ -112,10 +77,10 @@ export function createMapView(scene, map, renderer, sun, rich, last) {
   const terrain = createTerrain(scene, map, sun, rich)
   buildRocks(scene, map, terrain.rock)
   buildBases(scene, map)
-  buildHuts(scene, map)
   const foliage = createFoliage(scene, map, renderer, sun, terrain.light, rich)
   const rings = buildRings(scene, map)
   const ocean = createOcean(scene, map, sun, rich, last)
+  const places = createPlaces(scene, map, ocean.foamMap)
   const clouds = createClouds(scene, map, renderer, sun)
   const v = map.islands.find((i) => i.kind === 'volcano')
   let vent = null
@@ -131,7 +96,9 @@ export function createMapView(scene, map, renderer, sun, rich, last) {
     gust: foliage.gust,
     wake: ocean.wake,
     clouds,
-    update(time, camera, detail) {
+    // clock: the server's time in s, which the ships sail by.
+    update(time, camera, detail, clock = time) {
+      places.update(time, clock)
       terrain.update(camera, detail)
       foliage.update(time, camera, detail)
       ocean.update(time, camera)

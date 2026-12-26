@@ -65,3 +65,7 @@ High 915x1069: 60 fps in all scenes, GPU 10.1-11.1 ms, at most 83 draws and 123k
 ## V8 particles and V9 vapor, 2026-12-27
 
 High 915x1069: 60 fps in all scenes, GPU 11.0-12.4 ms, at most 83 draws and 104k triangles. Medium 375x812: 60 fps, GPU 2.0 ms, at most 60 draws and 63k triangles.
+
+## V10 areas and ships, 2026-12-27
+
+High 915x1069: 60 fps in all scenes, GPU 11.0-12.2 ms, at most 91 draws and 117k triangles. Medium 375x812: 60 fps, GPU 2.2-2.3 ms, at most 68 draws and 77k triangles.

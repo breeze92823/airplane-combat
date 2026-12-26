@@ -346,6 +346,7 @@ export function createOcean(scene, map, sun, rich, last) {
   let was = 0
   return {
     wake: wakes.feed,
+    foamMap: material.uniforms.foamMap,
     update(time, camera) {
       material.uniforms.time.value = time % 1200 // a whole number of loops
       mesh.position.set(camera.position.x, 0, camera.position.z)
