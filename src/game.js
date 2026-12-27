@@ -32,7 +32,7 @@ const MAX_MISSILES = 32
 const STREAK_NAMES = { 3: 'On fire!', 5: 'Unstoppable!', 8: 'Sky legend!', 12: 'GODLIKE!' }
 
 // drive: optional, fn(flight state, input) -> input, flies the own jet instead of the player.
-export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, shadows, sun, rich, hud, touchUi, net, preset, loadPilot, drive }) {
+export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, shadows, sun, rich, hud, touchUi, net, preset, loadPilot, drive, wrecks }) {
   const predictor = new Predictor()
   const clock = new TickClock()
   const cam = createFlightCamera(camera, map)
@@ -60,11 +60,17 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
   dummy.rotation.order = 'YXZ'
 
   const pose = { x: 0, y: 400, z: 1500, yaw: 0, pitch: 0, roll: 0, bank: 0, speed: 120 } // own jet, as drawn
+  const still = { get x() { return pose.x }, get y() { return pose.y }, get z() { return pose.z }, vx: 0, vy: 0, vz: 0 }
   const gun = { x: 0, y: 0, z: 0 }
   const nose = { x: 0, y: 0, z: 0 }
   let me = null // the last `me` message
   let life = -1
   let alive = false
+  let wreck = null // what is left of the own jet, while it is watched
+  let dying = 0 // s until the death screen: the own jet is still falling
+  let fell = 0 // s since it was hit
+  let landed = false // and the fall is over
+  let card = null // what the death screen will say
   let death = null // Bloxity's death screen while we are down
   let met = false // everybody who was here before us has been reported
   const round = { over: false, left: 0, no: 0, rush: false, leader: '' }
@@ -241,6 +247,8 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       cam.snap()
       hud.hideDown()
       closeDeath()
+      wreck = card = null
+      dying = 0
       if (!reviving) revived = 0
       reviving = false
       hud.wipe()
@@ -279,9 +287,32 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     death?.hide()
     death = null
   }
+  function showCard() {
+    if (card) hud.showDown(...card)
+    card = null
+  }
+  // The own jet falls for about two seconds before anything covers it.
+  function watchFall(dt) {
+    if (dying <= 0) return
+    fell += dt
+    dying -= dt
+    if (!landed && wreck?.done) {
+      landed = true
+      dying = Math.max(0.9, 2.2 - fell) // the last blast is seen, too
+    } else if (!landed && dying <= 0 && fell < 4.6) dying = 0.01 // not in the middle of the fall
+  }
   // Down: the player says when to go on, as soon as Bloxity's countdown and the server allow it.
   function waitForRespawn() {
     const down = !!me && !alive && !round.over
+    inputState.falling = down && dying > 0 && fell > 0.7 // not the click that was meant for the guns
+    if (down && dying > 0) {
+      if (inputState.skip) dying = 0
+      inputState.skip = inputState.respawn = inputState.revive = false
+      frame.wait = -1
+      frame.canRevive = false
+      if (dying > 0) return
+    }
+    if (down) showCard()
     inputState.dead = down
     if (down && !death) {
       death = bloxity.openDeathScreen()
@@ -406,8 +437,14 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
   function onDown(d) {
     const victim = pilots.get(d.id)
     const at = own(d.id) ? pose : (victim?.shown && victim.pose) || d
-    boom(at.x, at.y, at.z, 1.25)
-    play.explosion(at.x, at.y, at.z, 1.3)
+    if (victim && !document.hidden) {
+      const [jet, paint] = victim.view.look.split('/')
+      const w = wrecks.start(d, at, Number(paint), jet, Math.hypot(at.x - camera.position.x, at.y - camera.position.y, at.z - camera.position.z))
+      if (own(d.id)) wreck = w
+    } else if (!victim) {
+      boom(at.x, at.y, at.z, 1.25)
+      play.explosion(at.x, at.y, at.z, 1.3)
+    }
     if (victim) victim.gone = true
     const party = !document.hidden && pilots.get(d.by)?.boom
     if (party) fx.celebrate(party, at.x, at.y, at.z)
@@ -438,12 +475,19 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     if (own(d.id) && !round.over) {
       alive = false
       cam.shake(1.6)
-      if (d.weapon === 'boss') return hud.showDown('The airship got you', 'Keep moving, and come at it from where its turrets are gone')
+      slow = 0.1
+      fell = 0
+      landed = false
+      dying = wreck ? 2.2 : 0
+      inputState.skip = false
+      if (wreck) hud.hint(inputState.touch ? 'Tap to skip' : 'Space or click to skip', 2.4)
+      const say = (...text) => (card = text)
+      if (d.weapon === 'boss') return say('The airship got you', 'Keep moving, and come at it from where its turrets are gone')
       const how = { guns: 'with guns', missile: 'with a missile', crash: 'You hit the scenery', aa: 'with help from base guns' }[d.weapon]
       const bot = pilots.get(d.by)?.bot ? ' (bot)' : ''
-      if (!d.by && d.weapon === 'aa') hud.showDown('Base guns got you', 'Stay outside the red ring around other bases')
-      else if (!d.by) hud.showDown('You crashed', 'Pull up a little earlier next time')
-      else hud.showDown(`${by}${bot} got you`, d.weapon === 'crash' ? `${how} while under fire` : how)
+      if (!d.by && d.weapon === 'aa') say('Base guns got you', 'Stay outside the red ring around other bases')
+      else if (!d.by) say('You crashed', 'Pull up a little earlier next time')
+      else say(`${by}${bot} got you`, d.weapon === 'crash' ? `${how} while under fire` : how)
     }
   }
 
@@ -731,6 +775,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
 
     inputState.parked = !!live && !walk.on && !hangar.isOpen && predictor.state.ground === GROUND.PARKED
     updateInput(dt, predictor.state)
+    watchFall(dt)
     waitForRespawn()
     teach(dt)
     wave(dt)
@@ -838,10 +883,8 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
         walk.update(dt, camera, padsTaken)
       } else cam.update(dt, pose, inputState)
     } else if (me) {
-      // Watch the wreck from where the camera was.
-      camera.position.y += dt * 9
-      camera.lookAt(pose.x, pose.y, pose.z)
-      camera.updateMatrixWorld()
+      // Watch the wreck go down.
+      cam.wreck(dt, wreck?.at ?? still)
     } else {
       // Still connecting: circle the island.
       camera.position.set(Math.cos(time * 0.04) * 1500, 420, Math.sin(time * 0.04) * 1500)
@@ -870,6 +913,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       boomed = view?.cone > 0
     }
     updateAudio(camera, flight, fight > 0 || (me?.warn && alive) ? 1 : closest < 500 && alive ? 0.45 : 0, heard, jets, pose)
+    wrecks.update(fxDt, renderTick * STEP)
     fx.update(fxDt, camera)
     if (alive) mapView.clouds.pierce(pose, dt)
     const serverTime = renderTick * STEP
@@ -990,6 +1034,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     // The map has other contents now; bases and their guns stay.
     useMap(view) {
       mapView = view
+      wrecks.clear()
       world.dispose()
       world = createLife(scene, map, fx, play)
     },
@@ -1003,6 +1048,6 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       return !!me
     },
     // Read by the dev console and the browser checks.
-    debug: { walk, predictor, pilots, missiles, pose, press, get me() { return me }, get onTarget() { return onTarget } },
+    debug: { wrecks, get dying() { return dying }, event: onEvent, walk, predictor, pilots, missiles, pose, press, get me() { return me }, get onTarget() { return onTarget } },
   }
 }

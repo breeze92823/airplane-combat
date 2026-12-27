@@ -49,6 +49,30 @@ export const SOUNDS = {
   // --- Blasts
   explosion: { pri: 2.4, cap: 4, gap: 0.07, merge: true, vol: 0.95, reach: 330, late: true, takes: 4, make: (r) => blast(r, 1) },
   boom: { pri: 2, cap: 3, gap: 0.07, merge: true, vol: 0.7, reach: 260, late: true, takes: 3, make: (r) => blast(r, 0.35) },
+  // --- Jets coming down
+  // Metal torn apart: a crack, then a groan that shakes.
+  tear: { pri: 2.7, cap: 2, gap: 0.05, vol: 0.75, reach: 240, late: true, takes: 3, make: (r) => {
+    const c = new Clip(1.3, r).noise({ f0: 2600, f1: 700, amp: 1, time: 0.09, q: 0.7 }).noise({ f0: v(r, 1500), f1: 420, amp: 0.9, time: 0.65, q: 3.5, grain: 0.55, at: 0.03 })
+    c.tone({ type: 'saw', f0: v(r, 320), f1: 95, amp: 0.4, time: 0.6, wobble: 0.16, at: 0.04 })
+    for (let i = 0; i < 6; i++) c.tone({ f0: 700 + r() * 1900, amp: 0.2, time: 0.1 + r() * 0.12, at: 0.1 + r() * 0.6 })
+    return c.drive(1.6).done()
+  } },
+  // An engine that chokes, bangs and winds down.
+  sputter: { pri: 2.7, cap: 2, gap: 0.05, vol: 0.85, reach: 250, late: true, takes: 2, make: (r) => {
+    const c = new Clip(2.1, r).tone({ type: 'saw', f0: 620, f1: 60, amp: 0.35, time: 1.7, wobble: 0.05 }).noise({ type: 'low', f0: 2600, f1: 90, amp: 1, time: 0.4 }).tone({ f0: 105, f1: 34, amp: 0.9, time: 0.35 })
+    for (let i = 0, t = 0.28; i < 6; i++, t += 0.12 + r() * 0.16) c.noise({ type: 'low', f0: v(r, 1700), f1: 160, amp: 0.8 - i * 0.1, time: 0.09, at: t }).tone({ f0: v(r, 130), f1: 50, amp: 0.5 - i * 0.06, time: 0.08, at: t })
+    return c.drive(1.5).done()
+  } },
+  // Air howling past something that no longer flies.
+  falling: { pri: 2.2, cap: 2, gap: 0.2, vol: 0.4, reach: 230, takes: 2, make: (r) => new Clip(2.8, r).tone({ type: 'tri', f0: v(r, 760), f1: 210, amp: 0.5, time: 2.3, attack: 0.35, wobble: 0.03 }).noise({ f0: 1200, f1: 350, amp: 0.8, time: 2.3, attack: 0.3, q: 2.2, grain: 0.3 }).done() },
+  crunch: { pri: 2.8, cap: 2, gap: 0.06, vol: 0.9, reach: 280, late: true, takes: 3, make: (r) => {
+    const c = new Clip(1.6, r).tone({ f0: 95, f1: 30, amp: 1, time: 0.4 }).noise({ type: 'low', f0: 1900, f1: 130, amp: 1, time: 0.35 })
+    for (let i = 0; i < 12; i++) c.noise({ f0: 500 + r() * 2300, f1: 300, amp: 0.65 - i * 0.04, time: 0.05 + r() * 0.08, q: 2.4, at: 0.05 + i * 0.07 + r() * 0.04 })
+    for (let i = 0; i < 5; i++) c.tone({ f0: 380 + r() * 1300, amp: 0.2, time: 0.16 + r() * 0.2, at: 0.15 + r() * 0.8 })
+    return c.drive(1.6).done()
+  } },
+  clang: { pri: 2.1, cap: 3, gap: 0.05, vol: 0.42, reach: 150, late: true, takes: 4, make: (r) => { const f = v(r, 520, 0.3); return new Clip(0.55, r).noise({ f0: 2400, f1: 700, amp: 0.7, time: 0.04 }).tone({ f0: f, amp: 0.7, time: 0.3 }).tone({ f0: f * 2.76, amp: 0.45, time: 0.2 }).tone({ f0: f * 5.4, amp: 0.25, time: 0.1 }).done() } },
+  splash: { pri: 2.3, cap: 3, gap: 0.06, vol: 0.8, reach: 240, late: true, takes: 3, make: (r) => new Clip(1.7, r).tone({ f0: 110, f1: 38, amp: 0.7, time: 0.22 }).noise({ type: 'low', f0: 1500, f1: 260, amp: 1, time: 0.4 }).noise({ f0: v(r, 2600), f1: 900, amp: 0.55, time: 1.1, attack: 0.09, at: 0.06, grain: 0.35 }).done() },
   rumble: { pri: 1.6, cap: 2, gap: 0.4, vol: 0.9, reach: 700, takes: 2, make: (r) => new Clip(2.4, r).noise({ type: 'low', f0: v(r, 140), f1: 46, amp: 1, time: 1.7, attack: 0.3, grain: 0.3 }).tone({ f0: 44, f1: 30, amp: 0.4, time: 1.4, attack: 0.2, wobble: 0.1 }).done() },
   pop: { pri: 2.6, cap: 2, vol: 0.7, reach: 300, takes: 2, make: (r) => new Clip(0.5, r).noise({ f0: v(r, 2800), f1: 500, amp: 1, time: 0.09 }).tone({ f0: 540, f1: 130, amp: 0.6, time: 0.14 }).noise({ f0: 900, f1: 1800, amp: 0.25, time: 0.3, at: 0.05, grain: 0.3 }).done() },
   crack: { pri: 2.4, cap: 2, vol: 0.7, reach: 260, takes: 2, make: (r) => { const c = new Clip(0.7, r); for (let i = 0; i < 6; i++) c.noise({ f0: 400 + r() * 1300, f1: 260, amp: 1 - i * 0.12, time: 0.05 + r() * 0.06, at: i * 0.045 * (0.6 + r()), q: 2.4 }); return c.done() } },

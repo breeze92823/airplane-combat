@@ -25,6 +25,8 @@ function geometry(paint, level, id, withPilot = true) {
   if (!g) cache.set(key, (g = painted(shape(level, id), paintColors(PAINTS[paint % PAINTS.length]), withPilot)))
   return g
 }
+// The middle level without its stand-in pilot, for wrecks.
+export const bodyOf = (paint, id) => geometry(paint, 1, id, false)
 const gearShape = buildGear()
 
 const bodyMaterial = new MeshLambertMaterial({ vertexColors: true }) // far jets and missiles

@@ -4,7 +4,7 @@ import * as bloxity from './bloxity.js'
 import { CHASE, COARSE_POINTER, GRAPHICS_PRESETS, graphicsPreset, SKY, VIEW } from './config.js'
 import { install as installInput, inputState, press, requestLock, setSensitivity } from './input.js'
 import { installTouch } from './touch.js'
-import { installAudio, meter, setVolume, silence } from './audio/audio.js'
+import { installAudio, meter, play, setVolume, silence } from './audio/audio.js'
 import { createLighting } from './lighting.js'
 import { createPostFx } from './postfx.js'
 import { createGovernor, qualityLevels } from './quality.js'
@@ -19,6 +19,7 @@ import { createHud } from './hud.js'
 import { createHangar } from './hangar.js'
 import { takePicture } from './render/jetPictures.js'
 import { createGame } from './game.js'
+import { createWrecks } from './render/wreck.js'
 import { createNet, LAG } from './net/net.js'
 import { getMap } from './shared/maps.js'
 import { useMood } from './moods.js'
@@ -167,7 +168,8 @@ const hangar = createHangar({
   canWatch: bloxity.canWatch,
   onClose: () => (inputState.menu = false),
 })
-game = createGame({ hangar, scene, camera, map, mapView, onMap: switchMap, fx, shadows, sun: lighting.sun, rich: !COARSE_POINTER, hud, touchUi, net, preset: () => preset, loadPilot: loadOwnPilot, drive: bench?.drive })
+const wrecks = createWrecks(scene, map, fx, play, COARSE_POINTER ? 16 : 40)
+game = createGame({ wrecks, hangar, scene, camera, map, mapView, onMap: switchMap, fx, shadows, sun: lighting.sun, rich: !COARSE_POINTER, hud, touchUi, net, preset: () => preset, loadPilot: loadOwnPilot, drive: bench?.drive })
 
 // One frame with everything that will ever be drawn, so no shader is left to compile in a fight.
 bloxity.loadingStep('Warming up the engines')
@@ -181,6 +183,7 @@ bloxity.loadingStep('Warming up the engines')
   for (const o of [jet.root, missile]) o.traverse((c) => (c.frustumCulled = false))
   scene.add(jet.root, missile)
   fx.warm()
+  const cool = wrecks.warm()
   postfx.render()
   // Automatic quality may switch bloom and shadows off in a fight: have the shaders for that too.
   if (preset.bloom || preset.shadows) {
@@ -190,6 +193,7 @@ bloxity.loadingStep('Warming up the engines')
     lighting.setShadows(preset.shadows)
     postfx.configure(preset)
   }
+  cool()
   scene.remove(jet.root, missile)
   jet.dispose()
 }

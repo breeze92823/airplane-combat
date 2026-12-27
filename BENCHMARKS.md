@@ -95,3 +95,18 @@ The browser refreshed at 55.6-57 fps that evening (empty page), so 57 is the bes
 | Low, 375x812 | fps | 57 | 57 | 57 | 57 | 57 |
 
 Most draws and triangles: High 110 and 131k, Medium 77 and 84k. Ready to play (`ready` mark): 1.8 s High, 1.2 s phone settings, on this laptop. Download 303 kB zipped plus the fonts. Three minutes online with 100 ms lag: steady frame rate, memory, textures and shaders constant, no errors. Graphics loss and recovery tested on High and Medium. **Not measured: a real phone.**
+
+## Destruction phase 1: jets that break up, 2026-12-27
+
+Same laptop, same evening. The dogfight scene brings a jet down every 0.8 s, so it is full of wrecks. The "before" run shared the machine with a build during Launch and Sea.
+
+| Preset, pixels | | Launch | Sea | Canyon | Dogfight | Clouds |
+|---|---|---|---|---|---|---|
+| High, 592x1069, before | fps | 54 | 54 | 60 | 60 | 60 |
+| | CPU / GPU ms | 9.1 / 14.0 | 6.1 / 10.6 | 3.2 / 8.5 | 3.2 / 11.6 | 3.5 / 10.3 |
+| High, 592x1069, after | fps | 60 | 60 | 60 | 60 | 60 |
+| | CPU / GPU ms | 3.8 / 11.3 | 3.2 / 10.8 | 2.8 / 9.0 | 3.6 / 12.2 | 3.4 / 12.1 |
+| Medium, 375x812, after | fps | 60 | 60 | 60 | 60 | 60 |
+| | CPU / GPU ms | 2.5 / 3.5 | 2.5 / 2.9 | 2.2 / 2.9 | 2.4 / 3.5 | 2.6 / 4.1 |
+
+Most draws and triangles: High 124 and 137k (before 100 and 122k), Medium 83 and 90k. **Not measured: a real phone.**

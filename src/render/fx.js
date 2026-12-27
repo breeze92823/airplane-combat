@@ -60,22 +60,27 @@ export class Fx {
     return Math.max(1, Math.round(n * this.density))
   }
 
-  // land: height of the ground or water below. wet: it is water.
-  explosion(x, y, z, size = 1, land = -1e9, wet = true) {
+  // Small things make room for big ones: true when a lesser effect should be left out.
+  crowded() {
+    return Math.random() < Math.min(0.85, (this.bits.load - 0.45) * 2.2)
+  }
+
+  // land: height of the ground or water below. wet: it is water. wx, wy, wz: what blew up was moving, m/s.
+  explosion(x, y, z, size = 1, land = -1e9, wet = true, wx = 0, wy = 0, wz = 0) {
     const b = this.bits
     b.add(KIND.GLOW, x, y, z, 0, 0, 0, 0.22, 26 * size, 46 * size, FLASH, FLASH)
     b.add(KIND.GLOW, x, y, z, 0, 0, 0, 0.7, 34 * size, 20 * size, WARM, WARM)
     for (let i = this.many(13 * size); i > 0; i--) {
-      b.add(KIND.FIRE, x + rnd(3), y + rnd(3), z + rnd(3), rnd(40 * size), rnd(36 * size) + 8, rnd(40 * size), 0.7 + Math.random() * 0.8, 4 * size, 13 * size, FIRE, EMBER, -7, 2.8, Math.random() * 0.08)
+      b.add(KIND.FIRE, x + rnd(3), y + rnd(3), z + rnd(3), rnd(40 * size) + wx * 1.4, rnd(36 * size) + 8 + wy * 1.4, rnd(40 * size) + wz * 1.4, 0.7 + Math.random() * 0.8, 4 * size, 13 * size, FIRE, EMBER, -7, 2.8, Math.random() * 0.08)
     }
     for (let i = this.many(9 * size); i > 0; i--) {
-      b.add(KIND.SMOKE, x + rnd(6), y + rnd(5), z + rnd(6), rnd(16 * size), rnd(12 * size) + 9, rnd(16 * size), 1.9 + Math.random() * 1.5, 6 * size, 19 * size, SMOKE_DARK, SMOKE, -5, 1.5, 0.12 + Math.random() * 0.3)
+      b.add(KIND.SMOKE, x + rnd(6), y + rnd(5), z + rnd(6), rnd(16 * size) + wx * 0.8, rnd(12 * size) + 9 + wy * 0.8, rnd(16 * size) + wz * 0.8, 1.9 + Math.random() * 1.5, 6 * size, 19 * size, SMOKE_DARK, SMOKE, -5, 1.5, 0.12 + Math.random() * 0.3)
     }
     for (let i = this.many(30 * size); i > 0; i--) {
-      b.add(KIND.SPARK, x, y, z, rnd(150), rnd(130) + 25, rnd(150), 0.5 + Math.random() * 0.7, 0.55, 0.3, SPARK, EMBER, 45, 1.3)
+      b.add(KIND.SPARK, x, y, z, rnd(150) + wx, rnd(130) + 25 + wy, rnd(150) + wz, 0.5 + Math.random() * 0.7, 0.55, 0.3, SPARK, EMBER, 45, 1.3)
     }
     for (let i = this.many(12 * size); i > 0; i--) {
-      const vx = rnd(85), vy = rnd(55) + 32, vz = rnd(85)
+      const vx = rnd(85) + wx, vy = rnd(55) + 32 + wy, vz = rnd(85) + wz
       b.add(KIND.CHIP, x, y, z, vx, vy, vz, 1.4 + Math.random(), 1.1, 0.7, PAINT_GREY, SMOKE_DARK, 55, 0.35)
       // Some of them burn and drag smoke behind.
       if (i % 4 === 0) for (let k = 1; k < 7; k++) {
@@ -100,9 +105,46 @@ export class Fx {
     r.size = size
   }
 
+  // Bits of skin in the jet's paint, torn off in flight.
+  shreds(x, y, z, vx, vy, vz, color, n) {
+    for (let i = this.many(n); i > 0; i--) {
+      const c = i % 3 ? color : PAINT_GREY
+      this.bits.add(KIND.CHIP, x + rnd(2), y + rnd(1.5), z + rnd(2), vx + rnd(42), vy + rnd(32) + 10, vz + rnd(42), 1.6 + Math.random() * 1.4, 0.5 + Math.random() * 1.1, 0.5, c, c, 26, 0.8)
+    }
+  }
+  // Flames and smoke off a falling piece of wreck. still: it lies on the ground.
+  burn(x, y, z, vx, vy, vz, k, still) {
+    if (Math.random() > 0.35 + this.density * 0.65 || this.crowded()) return
+    const b = this.bits
+    if (still) {
+      b.add(KIND.FIRE, x + rnd(1.5), y, z + rnd(1.5), rnd(2), 7 + Math.random() * 5, rnd(2), 0.6 + Math.random() * 0.3, 2.6 * k + 0.8, 4 * k + 1, FIRE, EMBER, -4, 1)
+      b.add(KIND.SMOKE, x + rnd(2), y + 2, z + rnd(2), 3 + rnd(2), 10 + Math.random() * 5, rnd(3), 2.6 + Math.random(), 2.5, 10 * k + 4, SMOKE_DARK, SMOKE, -3, 0.5)
+      return
+    }
+    b.add(KIND.FIRE, x + rnd(1), y + rnd(1), z + rnd(1), vx * 0.5 + rnd(5), vy * 0.5 + rnd(5), vz * 0.5 + rnd(5), 0.3 + Math.random() * 0.25, 1.5 * k + 0.5, 3.6 * k + 0.8, FLAME, EMBER, -6, 3)
+    b.add(KIND.SMOKE, x + rnd(1), y + rnd(1), z + rnd(1), vx * 0.25 + rnd(4), vy * 0.25 + rnd(4) + 3, vz * 0.25 + rnd(4), 1.9 + Math.random() * 0.9, 2.2 * k + 0.6, 9 * k + 2, SMOKE_DARK, SMOKE, -2, 1.6, 0.1)
+    if (Math.random() < 0.4) b.add(KIND.SPARK, x, y, z, vx * 0.6 + rnd(16), vy * 0.6 + rnd(16), vz * 0.6 + rnd(16), 0.5, 0.4, 0.2, SPARK, EMBER, 24, 1)
+  }
+  // Something falls into the sea: a column, a crown and drops, then steam. k: how big, 1 = a jet.
+  splash(x, z, k, vx = 0, vz = 0) {
+    const b = this.bits
+    for (let i = this.many(16 * k); i > 0; i--) b.add(KIND.SMOKE, x + rnd(3 * k), 0.8, z + rnd(3 * k), rnd(7) + vx * 0.12, (22 + Math.random() * 40) * Math.sqrt(k), rnd(7) + vz * 0.12, 1.2 + Math.random() * 0.7, 2.2, 6.5 * k + 1.5, FOAM, FOAM, 36, 0.5)
+    for (let i = this.many(18 * k); i > 0; i--) {
+      const a = Math.random() * 6.283, s = (16 + Math.random() * 16) * k
+      b.add(KIND.SMOKE, x + Math.cos(a) * 3 * k, 0.8, z + Math.sin(a) * 3 * k, Math.cos(a) * s + vx * 0.15, 9 + Math.random() * 13 * k, Math.sin(a) * s + vz * 0.15, 0.9 + Math.random() * 0.5, 1.4, 4.5 * k + 1, FOAM, FOAM, 30, 0.9)
+    }
+    for (let i = this.many(14 * k); i > 0; i--) b.add(KIND.CHIP, x, 1, z, rnd(38 * k) + vx * 0.2, 20 + Math.random() * 42 * k, rnd(38 * k) + vz * 0.2, 1.5, 0.4, 0.25, FOAM, FOAM, 42, 0.3)
+    if (k > 0.8) for (let i = this.many(7); i > 0; i--) b.add(KIND.SMOKE, x + rnd(7), 1.5, z + rnd(7), 2 + rnd(2), 5 + Math.random() * 5, rnd(2), 3 + Math.random() * 1.5, 4, 15, FOAM, FOAM, -1, 0.6, 0.4 + Math.random() * 0.9)
+  }
+  // Earth thrown up where something ploughs in.
+  dirt(x, y, z, vx, vz, k) {
+    const b = this.bits
+    for (let i = this.many(12 * k); i > 0; i--) b.add(KIND.SMOKE, x + rnd(4 * k), y + 1, z + rnd(4 * k), vx + rnd(14), 8 + Math.random() * 17 * k, vz + rnd(14), 1.5 + Math.random(), 2.5, 10 * k + 3, DUST, DUST, 5, 1.5)
+    for (let i = this.many(18 * k); i > 0; i--) b.add(KIND.CHIP, x + rnd(3), y + 1, z + rnd(3), vx * 1.2 + rnd(24), 14 + Math.random() * 34 * k, vz * 1.2 + rnd(24), 1.5 + Math.random() * 0.6, 0.35 + Math.random() * 0.7, 0.4, i % 3 ? EARTH : DUST, i % 3 ? EARTH : DUST, 42, 0.3)
+  }
   // Behind a damaged jet (dark) or a missile.
   smoke(x, y, z, dark) {
-    if (Math.random() > this.density) return
+    if (Math.random() > this.density || this.crowded()) return
     const b = this.bits
     b.add(KIND.SMOKE, x + rnd(0.4), y + rnd(0.4), z + rnd(0.4), rnd(3), rnd(3) + 2, rnd(3), dark ? 1.4 : 1.1, dark ? 3.1 : 3.4, dark ? 7.5 : 6, dark ? SMOKE_DARK : SMOKE_WHITE, dark ? SMOKE : SMOKE_WHITE)
     if (dark && Math.random() < 0.3) b.add(KIND.SPARK, x, y, z, rnd(14), rnd(14), rnd(14), 0.4, 0.4, 0.2, SPARK, EMBER, 20, 1)
@@ -110,13 +152,14 @@ export class Fx {
   }
   // Water thrown up behind a jet that skims the sea; ground: how high above it, m.
   spray(x, z, vx, vz) {
+    if (this.crowded()) return
     for (let i = this.many(3); i > 0; i--) {
       this.bits.add(KIND.SMOKE, x + rnd(3.5), 1.2, z + rnd(3.5), vx * 0.3 + rnd(8), 10 + Math.random() * 15, vz * 0.3 + rnd(8), 0.7 + Math.random() * 0.4, 1, 3.8, SPRAY, SPRAY, 34, 1)
     }
     if (Math.random() < this.density) this.bits.add(KIND.CHIP, x + rnd(3), 1, z + rnd(3), vx * 0.35 + rnd(12), 16 + Math.random() * 16, vz * 0.35 + rnd(12), 0.8, 0.28, 0.2, SPRAY, SPRAY, 42, 0.4)
   }
   dust(x, y, z, vx, vz, grass) {
-    if (Math.random() > this.density) return
+    if (Math.random() > this.density || this.crowded()) return
     const c = grass ? LEAF : DUST
     this.bits.add(KIND.SMOKE, x + rnd(5), y + 1, z + rnd(5), vx * 0.18 + rnd(6), 4 + Math.random() * 7, vz * 0.18 + rnd(6), 1.2, 2, 8, DUST, DUST, 0, 1.4)
     if (grass) for (let i = 0; i < 2; i++) this.bits.add(KIND.CHIP, x + rnd(5), y + 1, z + rnd(5), vx * 0.25 + rnd(10), 10 + Math.random() * 14, vz * 0.25 + rnd(10), 1.5, 0.45, 0.35, c, c, 14, 1.4)
@@ -200,7 +243,7 @@ export class Fx {
   }
   // Vapor for devices that do not march it (vapor.js): a wisp off a wing.
   wisp(x, y, z, vx, vy, vz, strength) {
-    if (Math.random() > this.density * strength) return
+    if (Math.random() > this.density * strength || this.crowded()) return
     this.bits.add(KIND.SMOKE, x + rnd(0.8), y + 0.4, z + rnd(0.8), vx, vy, vz, 0.32, 1.1, 2.4, SPRAY, SPRAY, 0, 1.5)
   }
   shoot(x, y, z, dx, dy, dz) {
@@ -263,6 +306,7 @@ const FLASH = [4, 3.6, 2.6]
 const WARM = [1.5, 0.75, 0.25]
 const LAVA = [0.75, 0.16, 0.03]
 const FIRE = [3.2, 1.5, 0.3]
+const FLAME = [2.2, 0.9, 0.18]
 const SPARK = [4.2, 2.6, 0.8]
 const EMBER = [1.6, 0.35, 0.06]
 const FLARE = [4, 3.3, 2]
@@ -270,7 +314,9 @@ const SMOKE_DARK = [0.13, 0.13, 0.16]
 const SMOKE = [0.42, 0.43, 0.48]
 const SMOKE_WHITE = [0.95, 0.97, 1]
 const SPRAY = [0.95, 1, 1]
+const FOAM = [1.5, 1.6, 1.65]
 const DUST = [0.85, 0.72, 0.5]
+const EARTH = [0.24, 0.15, 0.09]
 const WOOD = [0.72, 0.5, 0.28]
 const LEAF = [0.35, 0.68, 0.24]
 const ASH = [0.3, 0.26, 0.3]

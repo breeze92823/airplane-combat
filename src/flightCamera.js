@@ -18,12 +18,46 @@ export function createFlightCamera(camera, map) {
   let time = 0
   let snap = true
 
+  const seen = new Vector3() // the point the wreck camera looks at
+  let watching = false
+  function decay(dt) {
+    shake = Math.max(0, shake - shake * CHASE.shakeDecay * dt - 0.02 * dt)
+    return shake * shake * 0.035
+  }
+
   return {
+    // Swings out beside the own wreck, clear of its smoke, and keeps it in the picture, always upright.
+    wreck(dt, at) {
+      time += dt
+      if (!watching) {
+        // From where the chase camera was looking.
+        back.set(0, 0, -30).applyQuaternion(camera.quaternion)
+        seen.copy(camera.position).add(back)
+        watching = true
+      }
+      const flat = Math.hypot(at.vx, at.vz)
+      if (flat > 6) {
+        const x = at.vx / flat, z = at.vz / flat
+        follow.set(at.x - x * 16 - z * 36, at.y + 9, at.z - z * 16 + x * 36)
+      }
+      else follow.set(camera.position.x, Math.max(camera.position.y, at.y + 15), camera.position.z)
+      camera.position.x += at.vx * dt * 0.8
+      camera.position.z += at.vz * dt * 0.8
+      camera.position.lerp(follow, 1 - Math.exp(-2.6 * dt))
+      camera.position.y = Math.max(camera.position.y, 5, map.heightAt(camera.position.x, camera.position.z) + 7)
+      seen.lerp(back.set(at.x, at.y, at.z), 1 - Math.exp(-7 * dt))
+      camera.lookAt(seen)
+      const k = decay(dt)
+      camera.rotateX(Math.sin(time * 47) * k)
+      camera.rotateY(Math.sin(time * 39 + 1) * k)
+      camera.updateMatrixWorld()
+    },
     snap: () => (snap = true),
     shake: (k) => (shake = Math.min(1.6, shake + k * (calm.matches ? 0.15 : 1))),
     // pose: the jet as drawn. aim: { aimYaw, aimPitch }.
     update(dt, pose, aim) {
       time += dt
+      watching = false
       const yaw = pose.yaw + wrapAngle(aim.aimYaw - pose.yaw) * CHASE.aimBias
       const pitch = pose.pitch + (aim.aimPitch - pose.pitch) * CHASE.aimBias
       const ease = snap ? 1 : 1 - Math.exp(-CHASE.lookEase * dt)
@@ -47,8 +81,7 @@ export function createFlightCamera(camera, map) {
       }
       camera.position.y = Math.max(camera.position.y, 3, map.heightAt(camera.position.x, camera.position.z) + 4)
 
-      shake = Math.max(0, shake - shake * CHASE.shakeDecay * dt - 0.02 * dt)
-      const k = shake * shake * 0.035
+      const k = decay(dt)
       euler.set(look.pitch + Math.sin(time * 47) * k, look.yaw + Math.sin(time * 39 + 1) * k, look.roll + Math.sin(time * 53 + 2) * k)
       camera.quaternion.setFromEuler(euler)
 

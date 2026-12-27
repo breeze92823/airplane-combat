@@ -46,6 +46,7 @@ export class Particles {
     this.first = -1 // the range written since the last upload
     this.count = 0
     this.now = 0
+    this.load = 0 // about how many are alive, 0..1 of the most
     this.until = 0 // when the last one alive is gone
     this.data = new InstancedInterleavedBuffer(new Float32Array(most * FLOATS), FLOATS)
     this.data.setUsage(DynamicDrawUsage)
@@ -177,12 +178,14 @@ export class Particles {
     a[o + 19] = Math.random()
     if (this.first < 0) this.first = this.next
     this.count++
+    this.load += 1 / this.most
     this.next = (this.next + 1) % this.most
     this.until = Math.max(this.until, this.now + late + life)
   }
 
   update(dt) {
     this.now += dt
+    this.load *= Math.exp(-dt / 1.4)
     this.uniforms.now.value = this.now
     this.mesh.visible = this.now < this.until
     if (!this.count) return

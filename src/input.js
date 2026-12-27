@@ -18,6 +18,8 @@ export const inputState = {
   hangar: false, // the hangar was asked for
   dead: false, // Space asks for the next life (set by game.js)
   respawn: false, // it was asked for
+  falling: false, // the own wreck is being watched: Space, a click or a tap goes on (set by game.js)
+  skip: false, // it was asked for
   foot: false, // walking: the same controls move the player instead (set by game.js)
   move: { x: 0, z: 0 }, // on foot: right, forward
   look: { x: 0, y: 0 }, // rad the view was turned since the last frame
@@ -192,6 +194,7 @@ export function install(canvasEl, { showMenu }) {
     inputState.touch = false
     if (e.code === 'KeyH') press.hangar()
     else if (e.code === 'KeyG') press.action()
+    else if (e.code === 'Space' && inputState.falling) inputState.skip = true
     else if (e.code === 'Space' && inputState.dead) press.respawn()
     else if (e.code === 'Space' && inputState.foot) press.jump()
     else if (e.code === 'Space' && inputState.parked) press.launch()
@@ -209,6 +212,7 @@ export function install(canvasEl, { showMenu }) {
     held.delete(e.code)
     if (e.code === 'Tab') inputState.scoreboard = false
   })
+  window.addEventListener('pointerdown', () => (inputState.skip = inputState.falling), true)
   window.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse') return
     inputState.touch = false

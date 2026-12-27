@@ -366,6 +366,12 @@ export const play = {
   crack: (x, y, z) => cast('crack', at(x, y, z)),
   birds: (x, y, z) => cast('birds', at(x, y, z)),
   rumble: (x, y, z) => cast('rumble', at(x, y, z)),
+  tear: (x, y, z) => cast('tear', at(x, y, z)),
+  sputter: (x, y, z) => cast('sputter', at(x, y, z)),
+  falling: (x, y, z) => cast('falling', at(x, y, z)),
+  crunch: (x, y, z) => cast('crunch', at(x, y, z)),
+  clang: (x, y, z) => cast('clang', at(x, y, z)),
+  splash: (x, y, z, k) => cast('splash', at(x, y, z), k, k < 0.7 ? 1.25 : 1),
 }
 
 // Dev only: what comes out of the speakers. Returns { peak(), busy() }.
