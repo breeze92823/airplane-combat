@@ -10,7 +10,7 @@ import { erupting } from './shared/targets.js'
 import * as bloxity from './bloxity.js'
 import { createBossView } from './render/boss.js'
 import { bossPart } from './shared/boss.js'
-import { getMap, mapOfRound } from './shared/maps.js'
+import { getMap, mapOfRound, ROTATION } from './shared/maps.js'
 import { PAINTS } from './config.js'
 import { nextGoal } from './goal.js'
 import { JETS, levelOf } from './shared/jets.js'
@@ -164,7 +164,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     round.left = state.left ?? 0
     round.no = state.round ?? 1
     onMap?.(state.map ?? 0)
-    const rush = !round.over && round.left > 0 && round.left <= ROUND.rush
+    const rush = ROUND.on && !round.over && round.left > 0 && round.left <= ROUND.rush
     if (rush && !round.rush && round.no) {
       hud.banner('Final Rush!', 'Double score')
       play.streak(5)
@@ -354,6 +354,11 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
         play.whoosh()
         hud.banner('Close call!', `+${d.points} points`)
       } else hud.banner(d.name, `Stunt route  +${d.points} points`)
+    } else if (type === 'boss') {
+      if (d.state === 'come') {
+        hud.banner('Boss airship!', 'Everybody against it. Shoot its turrets and engines')
+        play.streak(5)
+      } else hud.banner(d.state === 'down' ? 'The sky is yours again' : 'The airship got away', 'Everybody for themselves')
     } else if (type === 'part') {
       boss.pop(d.i)
       const name = boss.where(d.i)?.name
@@ -389,10 +394,10 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       if (d.boss) {
         hud.banner('Boss airship!', 'Everybody against it. Shoot its turrets and engines')
         play.streak(5)
-      } else hud.banner(`Round ${d.no}`, `${getMap(mapOfRound(d.no)).name}: highest score wins`)
+      } else hud.banner(`Round ${d.no}`, ROTATION.length > 1 ? `${getMap(mapOfRound(d.no)).name}: highest score wins` : 'Highest score wins')
     } else if (type === 'cash') {
       if (d.amount) play.cash()
-      hud.cash(d.amount, d.repeat ? 'same player again' : { assist: 'assist', balloon: 'balloon', tank: 'fuel tank', cargo: 'cargo', round: 'for taking part', win: 'you won!', part: 'airship part', boss: 'airship down', final: 'last hit', double: 'round doubled' }[d.kind] ?? '')
+      hud.cash(d.amount, d.repeat ? 'same player again' : { assist: 'assist', balloon: 'balloon', tank: 'fuel tank', cargo: 'cargo', round: 'for taking part', win: 'you won!', part: 'airship part', boss: 'airship down', final: 'last hit', flight: 'time in the air', double: 'round doubled' }[d.kind] ?? '')
     } else if (type === 'pop') {
       if (!document.hidden) world.targets.pop(d.i)
     } else if (type === 'down') onDown(d)
@@ -912,6 +917,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     const range = Math.hypot(pose.x, pose.z)
     frame.time = time
     frame.left = me ? round.left : -1
+    frame.endless = !ROUND.on
     frame.over = round.over
     frame.boss = boss.here ? boss.health : -1
     frame.bossLeft = boss.left

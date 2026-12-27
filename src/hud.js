@@ -415,8 +415,9 @@ export function createHud({ onScoreTap, onAction }) {
       if (f.score > lastScore) bump(scoreValue)
       lastScore = f.score
       setText(scoreValue, f.score.toLocaleString('en'))
-      setText(timer, f.left < 0 ? '' : `${Math.floor(f.left / 60)}:${String(f.left % 60).padStart(2, '0')}`)
-      timer.classList.toggle('rush', !!f.rush)
+      // Endless play: how long until the airship comes, or how long it stays.
+      setText(timer, f.left < 0 ? '' : `${f.endless ? (f.boss >= 0 ? 'Boss ' : 'Boss in ') : ''}${Math.floor(f.left / 60)}:${String(f.left % 60).padStart(2, '0')}`)
+      timer.classList.toggle('rush', !!f.rush || (f.endless && f.boss >= 0))
       // Only when it ends: the table may arrive a moment before the state says the round is over.
       if (wasOver && !f.over) results.hidden = true
       wasOver = f.over

@@ -4,6 +4,7 @@
 // Docs: https://docs.bloxity.io/#html5
 import { GAME_SLUG, GAME_TITLE, HOSTING_ID, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
 import { bloxityEnv } from './env.js'
+import { ROUND } from './shared/tuning.js'
 
 export function sdk() {
   if (DEV_MODE) return null
@@ -152,7 +153,7 @@ export function init() {
     listenForBreaks(SDK)
     declareFeatures(SDK)
     try {
-      SDK.ads?.declareScreens?.({ lobby: {}, results: {}, panel: {}, gameplay: {} }) // no banners while flying
+      SDK.ads?.declareScreens?.({ lobby: {}, ...(ROUND.on ? { results: {} } : {}), panel: {}, gameplay: {} }) // no banners while flying
     } catch (err) {
       console.warn('[bloxity] declareScreens failed', err)
     }
@@ -337,7 +338,7 @@ export function reportPlayer(name, wasHere) {
 // --- Leaderboards, emotes, walks, chat ------------------------------------------------
 // The same boards as the server's platform.ts, which sends the scores. This shows the trophy button.
 const BOARDS = [
-  { id: 'round-score', label: 'Best Round', order: 'desc', mode: 'best', format: 'number', reset: 'weekly' },
+  { id: 'best-flight', label: 'Best Flight', order: 'desc', mode: 'best', format: 'number', reset: 'weekly' },
   { id: 'takedowns', label: 'Takedowns', order: 'desc', mode: 'sum', format: 'number', reset: 'weekly' },
   { id: 'streak', label: 'Best Streak', order: 'desc', mode: 'best', format: 'number', reset: 'none' },
   { id: 'boss-damage', label: 'Boss Damage', order: 'desc', mode: 'sum', format: 'number', reset: 'weekly' },
