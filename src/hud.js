@@ -298,7 +298,7 @@ export function createHud({ onScoreTap, onAction }) {
         g.closePath()
         g.fillStyle = color
         g.fill()
-        const label = t.wing ? 'Duplicate' : `${t.streak >= 5 ? '★ ' : ''}${t.name}${t.bot ? ' · BOT' : ''}`
+        const label = `${t.streak >= 5 ? '★ ' : ''}${t.name}` // only the name: bots and duplicates are not marked
         if (near || t.nemesis) text(label, x, ty - 17, small ? 12 : 14, t.streak >= 5 ? '#ffe14d' : '#fff')
         if (t.nemesis) text('PAYBACK', x, ty - (small ? 31 : 34), small ? 11 : 12, '#ffb04d')
         if (near) {

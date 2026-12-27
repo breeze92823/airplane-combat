@@ -11,6 +11,7 @@ const VOICES = COARSE ? 16 : 32
 const FLYBYS = 3 // other jets whose engines are heard
 
 let ctx = null
+let early = null // opened while loading, asleep until the first input
 let master = null
 let last = null // what the speakers get
 let busy = null // everything that steps back for important sounds
@@ -76,8 +77,18 @@ export function silence(on) {
 }
 
 // Browsers only allow sound after a click, key or tap.
+// Opening the speakers can take over 0.1 s: done while loading, not at the first click in the game.
+function open() {
+  const Ctx = window.AudioContext || window.webkitAudioContext
+  try {
+    return Ctx ? new Ctx({ latencyHint: 'interactive' }) : null
+  } catch {
+    return null
+  }
+}
 export function installAudio() {
   prepareSounds()
+  early = open()
   const unlock = () => {
     if (!ctx) start()
     if (ctx?.state === 'suspended' && !document.hidden && !silenced) ctx.resume().catch(() => {})
@@ -91,13 +102,8 @@ export function installAudio() {
 }
 
 function start() {
-  const Ctx = window.AudioContext || window.webkitAudioContext
-  if (!Ctx) return
-  try {
-    ctx = new Ctx({ latencyHint: 'interactive' })
-  } catch {
-    return
-  }
+  ctx = early ?? open()
+  if (!ctx) return
   // Glue first, then a ceiling nothing gets through.
   const ceiling = ctx.createDynamicsCompressor()
   Object.assign(ceiling.threshold, { value: -3 })

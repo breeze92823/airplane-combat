@@ -532,7 +532,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     const at = own(d.id) ? pose : (victim?.shown && victim.pose) || d
     if (victim && !document.hidden) {
       const [jet, paint] = victim.view.look.split('/')
-      const w = wrecks.start(d, at, Number(paint), jet, Math.hypot(at.x - camera.position.x, at.y - camera.position.y, at.z - camera.position.z))
+      const w = wrecks.start(d, at, Number(paint), jet, Math.hypot(at.x - camera.position.x, at.y - camera.position.y, at.z - camera.position.z), victim.view.damage.missing)
       if (own(d.id)) wreck = w
     } else if (!victim) {
       boom(at.x, at.y, at.z, 1.25)

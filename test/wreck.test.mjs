@@ -43,6 +43,16 @@ test('every jet is cut into pieces that together are the whole jet', () => {
   }
 })
 
+test('what a jet had lost before stays lost when it breaks up', () => {
+  for (const { id } of JETS) {
+    const n = (mask, ...lost) => cut(0, id, mask, lost).geometry.index.count
+    const reach = (g) => { let x = 0; for (const i of g.index.array) x = Math.max(x, g.attributes.position.array[i * 3]); return x }
+    assert.equal(n(31, 'finR', 'tipR'), n(31) - n('finR') - n('tipR'), id)
+    assert.ok(reach(cut(0, id, 31, ['tipR']).geometry) < reach(cut(0, id, 31).geometry) - 0.5, `${id}: the tip is still there`)
+    assert.equal(n(16, 'tipR'), n(16), 'the other wing is whole')
+  }
+})
+
 function sky(most = 40) {
   const seen = {}
   const note = (name) => (...a) => { assert.ok(a.flat().every((x) => typeof x !== 'number' || !Number.isNaN(x)), name); seen[name] = (seen[name] ?? 0) + 1 }

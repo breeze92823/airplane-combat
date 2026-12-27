@@ -19,6 +19,7 @@ const FALL = 4.2 // s a wreck may take to the ground; higher up it blows apart i
 
 // mask: the pieces to keep, or the name of a small part (damage.js).
 // --- Cutting up the jet ---------------------------------------------------------------------------------
+const NONE = []
 const cuts = new Map() // look/mask -> { geometry, centre }
 const splits = new Map() // jet -> which piece each triangle belongs to
 function split(id, g) {
@@ -41,15 +42,17 @@ function split(id, g) {
   splits.set(id, out)
   return out
 }
-export function cut(paint, id, mask) {
-  const key = `${id}/${paint % PAINTS.length}/${mask}`
+// without: names of small parts it had lost before.
+export function cut(paint, id, mask, without = NONE) {
+  const key = `${id}/${paint % PAINTS.length}/${mask}${without.length ? `/${without.join()}` : ''}`
   let c = cuts.get(key)
   if (c) return c
   const g = bodyOf(paint, id)
   const from = g.index.array, at = g.attributes.position.array, part = g.attributes.part.array
   const of = split(id, g), small = typeof mask === 'string'
   const mean = (t, k) => (at[from[t] * 3 + k] + at[from[t + 1] * 3 + k] + at[from[t + 2] * 3 + k]) / 3
-  const wanted = (t) => (small ? inPiece(mask, id, mean(t * 3, 0), mean(t * 3, 1), mean(t * 3, 2), part[from[t * 3]]) : of[t] & mask)
+  const within = (kind, t) => inPiece(kind, id, mean(t * 3, 0), mean(t * 3, 1), mean(t * 3, 2), part[from[t * 3]])
+  const wanted = (t) => (small ? within(mask, t) : of[t] & mask && !without.some((kind) => within(kind, t)))
   const index = []
   const centre = new Vector3()
   for (let t = 0; t < of.length; t++) if (wanted(t)) for (let k = 0; k < 3; k++) {
@@ -171,9 +174,9 @@ export function createWrecks(scene, map, fx, play, most) {
     return { on: false, mesh, mask: 0, centre: null, p: new Vector3(), v: new Vector3(), q: new Quaternion(), w: new Vector3(), state: AIR, left: 0, age: 0, burn: 0, drag: DRAG, steer: 0, ghost: 0, skips: 0, bounces: 0, wait: 0, size: 1, main: false, wreck: null }
   })
   let nextWreck = 0
-  const wrecks = Array.from({ length: 12 }, () => ({ id: '', look: 0, jet: '', color: [1, 1, 1], end: '', main: null, at: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }, bangAt: 0, age: 0, done: true, simple: false, rand: Math.random }))
+  const wrecks = Array.from({ length: 12 }, () => ({ id: '', look: 0, jet: '', lost: NONE, color: [1, 1, 1], end: '', main: null, at: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }, bangAt: 0, age: 0, done: true, simple: false, rand: Math.random }))
 
-  const scraps = { rand: Math.random, main: null, done: true, end: '', simple: false, color: [1, 1, 1], look: 0, jet: '' } // whose the small parts are
+  const scraps = { rand: Math.random, main: null, done: true, end: '', simple: false, color: [1, 1, 1], look: 0, jet: '', lost: NONE } // whose the small parts are
   // A part torn off a jet that flies on. kind: see damage.js.
   function loose(kind, pose, paint, jet) {
     if (pieces.filter((c) => c.on).length > most * 0.7) return
@@ -205,7 +208,7 @@ export function createWrecks(scene, map, fx, play, most) {
   function piece(w, mask, p, quat, v) {
     const c = take()
     if (!c) return null
-    const { geometry, centre } = cut(w.look, w.jet, mask)
+    const { geometry, centre } = cut(w.look, w.jet, mask, w.lost)
     c.on = c.mesh.visible = true
     c.mesh.geometry = geometry
     c.mesh.material = burntMaterial(w.jet)
@@ -243,7 +246,8 @@ export function createWrecks(scene, map, fx, play, most) {
   }
 
   // d: the server's `down` message. pose: the jet as drawn. Returns the wreck; .at is its largest piece.
-  function start(d, pose, paint, jet, dist) {
+  // missing: the small parts it had lost already (damage.js).
+  function start(d, pose, paint, jet, dist, missing) {
     const w = wrecks[nextWreck]
     nextWreck = (nextWreck + 1) % wrecks.length
     for (const c of pieces) if (c.on && c.wreck === w) drop(c)
@@ -254,6 +258,7 @@ export function createWrecks(scene, map, fx, play, most) {
     w.id = d.id
     w.look = paint
     w.jet = jet
+    w.lost = missing?.size ? [...missing].sort() : NONE
     w.end = how.end
     w.age = 0
     w.done = false
