@@ -1,5 +1,5 @@
 // One session: turns inputs into flight steps, server messages into jets, and both into a frame.
-import { DynamicDrawUsage, InstancedMesh, Object3D, Vector3 } from 'three'
+import { CanvasTexture, DynamicDrawUsage, InstancedMesh, Object3D, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three'
 import { inputState, press, resetAim, stepInput, updateInput } from './input.js'
 import { createFlightCamera } from './flightCamera.js'
 import { Predictor } from './net/predict.js'
@@ -7,6 +7,14 @@ import { TickClock, Track } from './net/interp.js'
 import { createBaseGuns } from './render/base.js'
 import { createLife } from './render/life.js'
 import { erupting } from './shared/targets.js'
+import * as bloxity from './bloxity.js'
+import { createBossView } from './render/boss.js'
+import { bossPart } from './shared/boss.js'
+import { getMap, mapOfRound } from './shared/maps.js'
+import { PAINTS } from './config.js'
+import { nextGoal } from './goal.js'
+import { JETS, levelOf } from './shared/jets.js'
+import { LOOKS, lookOf } from './shared/looks.js'
 import { createWalk } from './deck/walker.js'
 import { JetView, missileGeometry, missileMaterial } from './render/jet.js'
 import { play, updateAudio } from './audio/audio.js'
@@ -14,16 +22,17 @@ import { gunDirection, pickAssist } from './shared/combat.js'
 import { baseDistance } from './shared/map.js'
 import { isBoosting } from './shared/flight.js'
 import { clamp, forward, lerp } from './shared/math.js'
-import { AA, ARENA, ASSIST, BASE, BTN, GROUND, GUN, HEALTH, STEP, WING } from './shared/tuning.js'
+import { AA, ARENA, ASSIST, BASE, BTN, GROUND, GUN, HEALTH, ROUND, STEP, WING } from './shared/tuning.js'
 
 const FLAG = { ALIVE: 1, FIRING: 2, BOOSTING: 4, PROTECTED: 8, BRAKING: 16, GROUND: 32 } // server schema/SkyState.ts
 const TIP = new Vector3()
+const BUBBLE = { CanvasTexture, Sprite, SpriteMaterial, SRGBColorSpace }
 const TRAIL_COLOR = [1, 1, 1]
 const MAX_MISSILES = 32
 const STREAK_NAMES = { 3: 'On fire!', 5: 'Unstoppable!', 8: 'Sky legend!', 12: 'GODLIKE!' }
 
 // drive: optional, fn(flight state, input) -> input, flies the own jet instead of the player.
-export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich, hud, touchUi, net, preset, loadPilot, drive }) {
+export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, shadows, sun, rich, hud, touchUi, net, preset, loadPilot, drive }) {
   const predictor = new Predictor()
   const clock = new TickClock()
   const cam = createFlightCamera(camera, map)
@@ -37,7 +46,9 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
   const walk = createWalk(scene) // the player on foot
   const baseGuns = createBaseGuns(scene, map, fx, play)
   const baseTargets = map.bases.map(() => [])
-  const world = createLife(scene, map, fx, play)
+  let world = createLife(scene, map, fx, play)
+  const boss = createBossView(scene, fx, play)
+  const clearView = (a, b) => map.clear(a, b)
   const jets = [] // places of the jets close enough to startle birds
   const busy = map.bases.map(() => 0) // what the crew of each base has to do
   let quake = 0
@@ -54,6 +65,9 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
   let me = null // the last `me` message
   let life = -1
   let alive = false
+  let death = null // Bloxity's death screen while we are down
+  let met = false // everybody who was here before us has been reported
+  const round = { over: false, left: 0, no: 0, rush: false, leader: '' }
   let owed = 0 // s of flight still to simulate
   let time = 0
   let onTarget = null
@@ -79,7 +93,20 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
   let hinted = false
   let walked = false
   let ownAvatar = null
+  let ownPilot = null
+  bloxity.onEmote((clip) => {
+    if (clip) ownPilot?.emote.play(clip)
+    else ownPilot?.emote.stop()
+  })
+  bloxity.onChat((m) => {
+    const from = String(m.userId ?? '').replace(/^legion_/, '')
+    for (const p of pilots.values()) if (from && p.user === from && !p.leader && p.shown) {
+      const foot = own(p.id) && walk.on
+      bloxity.attachBubble(BUBBLE, foot ? walk.body : p.view.root, m, foot ? 1 : 4.5, foot ? 3.4 : 10)
+    }
+  })
   loadPilot((pilot) => {
+    ownPilot = pilot
     ownAvatar = pilot.group
     walk.setPilot(pilot)
     pilots.get(net.id)?.view.setAvatar(pilot.group)
@@ -93,7 +120,33 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     return !p ? 'someone' : p.leader ? `${p.name}'s duplicate` : p.name
   }
   // On our side: ourselves and our duplicates.
-  const friendly = (p) => own(p.id) || p.leader === net.id
+  const friendly = (p) => boss.here || own(p.id) || p.leader === net.id
+
+  // Jet and cosmetics come as places in the lists of jets.js and looks.js.
+  const jetId = (s) => JETS[s.jet]?.id ?? 'sparrow'
+  const bases5 = PAINTS.length - LOOKS.filter((l) => l.kind === 'paint').length
+  const paintOf = (s) => (s.paint ? bases5 + s.paint - 1 : s.base)
+  function dress(p, s) {
+    p.level = s.level
+    p.prestige = s.prestige
+    p.user = s.user
+    p.maxHp = s.maxHp || p.maxHp
+    p.boom = LOOKS[s.boom - 1]?.id ?? ''
+    p.title = LOOKS[s.title - 1]?.name ?? ''
+    const trail = LOOKS[s.trail - 1]?.color ?? TRAIL_COLOR
+    for (const t of p.trails) if (t) t.color = trail
+    const paint = paintOf(s), jet = jetId(s)
+    if (p.view.look === `${jet}/${paint}`) return
+    const was = p.view
+    if (own(p.id)) was.setAvatar(null)
+    scene.remove(was.root)
+    was.dispose()
+    p.view = new JetView(paint, own(p.id), jet)
+    p.view.root.visible = false
+    scene.add(p.view.root)
+    if (own(p.id) && !walk.on) p.view.setAvatar(ownAvatar)
+    p.span = p.view.span
+  }
 
   function dropPilot(id, p) {
     scene.remove(p.view.root)
@@ -107,11 +160,21 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
   function onPatch(state) {
     const now = performance.now()
     clock.onPatch(state.tick, now)
+    round.over = !!state.over
+    round.left = state.left ?? 0
+    round.no = state.round ?? 1
+    onMap?.(state.map ?? 0)
+    const rush = !round.over && round.left > 0 && round.left <= ROUND.rush
+    if (rush && !round.rush && round.no) {
+      hud.banner('Final Rush!', 'Double score')
+      play.streak(5)
+    }
+    round.rush = rush
     for (const [id, s] of state.pilots) {
       let p = pilots.get(id)
       if (!p) {
         p = {
-          id, name: s.name, bot: s.bot, leader: s.leader, maxHp: s.leader ? WING.health : HEALTH.max, base: s.base, track: new Track(), view: new JetView(s.paint, own(id)), pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0 },
+          id, name: s.name, bot: s.bot, leader: s.leader, maxHp: s.maxHp || (s.leader ? WING.health : HEALTH.max), base: s.base, track: new Track(), view: new JetView(paintOf(s), own(id), jetId(s)), pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0 },
           life: -1, flags: 0, hp: 0, score: 0, kills: 0, deaths: 0, streak: 0, gone: false, shown: false, dist: 0, shotWait: 0,
           trails: [fx.trails.take(TRAIL_COLOR, 0.55), fx.trails.take(TRAIL_COLOR, 0.55)], seen: false, seenWait: Math.random() * 0.3,
         }
@@ -119,6 +182,12 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
         p.view.root.visible = false
         scene.add(p.view.root)
         pilots.set(id, p)
+        if (!s.bot && !s.leader && !own(id)) bloxity.reportPlayer(s.name, !met)
+      }
+      dress(p, s)
+      if (p.name !== s.name) {
+        p.name = s.name // the account's name, once it is known
+        p.baseLabel = ''
       }
       if (p.life !== s.life) {
         p.life = s.life
@@ -134,8 +203,18 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
       p.streak = s.streak
       if (s.flags & FLAG.ALIVE) p.track.push(state.tick, s)
     }
-    for (const [id, p] of pilots) if (!state.pilots.has(id)) dropPilot(id, p)
+    if (pilots.has(net.id)) met = true
+    let top = 0
+    round.leader = ''
+    for (const [id, p] of pilots) {
+      if (!state.pilots.has(id)) dropPilot(id, p)
+      else if (!p.leader && p.score > top) {
+        top = p.score
+        round.leader = id
+      }
+    }
     world.targets.setMask(state.targets ?? -1)
+    boss.set(state.boss ?? '')
 
     for (const [id, s] of state.missiles) {
       let o = missiles.get(id)
@@ -156,17 +235,75 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     if (fresh) {
       life = m.life
       walk.leave()
-      wasGround = GROUND.PARKED
+      wasGround = m.s[18] // parked, or in the air after a revive
       owed = 0
       resetAim(predictor.state.yaw)
       cam.snap()
       hud.hideDown()
+      closeDeath()
+      if (!reviving) revived = 0
+      reviving = false
       hud.wipe()
       play.spawn()
-      if (!hinted) hud.hint('Welcome to your base! Launch when you are ready', 8)
+      if (!hinted && m.s[18]) hud.hint('Welcome to your base! Launch when you are ready', 8)
     }
     alive = m.alive
   }
+
+  // In the cockpit only the arms and the head move; the seat takes over again when it ends.
+  let waving = false
+  function wave(dt) {
+    if (walk.on || !ownPilot) return (waving = false)
+    const on = ownPilot.emote.update(dt, { seated: true })
+    if (waving && !on) ownPilot.sit()
+    waving = on
+  }
+
+  // Videos: the token goes to the server, which decides.
+  let watching = false
+  async function watch(kind, id) {
+    if (watching) return
+    watching = true
+    const r = await bloxity.watchVideo(kind, id)
+    watching = false
+    if (r.token) net.ask({ revive: 'revive', item: 'video', cash: 'double' }[kind], { id, token: r.token })
+    else {
+      const text = r.wait ? `Next video in ${r.wait} s` : 'No video right now, try again later'
+      if (hangar.isOpen) hangar.say(text)
+      else hud.feed(text, true)
+    }
+    return !!r.token
+  }
+
+  function closeDeath() {
+    death?.hide()
+    death = null
+  }
+  // Down: the player says when to go on, as soon as Bloxity's countdown and the server allow it.
+  function waitForRespawn() {
+    const down = !!me && !alive && !round.over
+    inputState.dead = down
+    if (down && !death) {
+      death = bloxity.openDeathScreen()
+      if (document.pointerLockElement) document.exitPointerLock() // the button needs the cursor
+    } else if (!down && death) closeDeath()
+    frame.wait = down ? Math.max(death.left, me.respawn, 0) : -1
+    if (inputState.respawn && down && frame.wait <= 0 && !asking && death.respawn()) {
+      asking = true
+      death = { left: 0, respawn: () => false, hide() {} } // Bloxity has closed it
+      net.ask('respawn')
+    }
+    if (!down) asking = false
+    frame.canRevive = down && !asking && !watching && !reviving && bloxity.canWatch() && (hangar.profile?.revives ?? 1) > revived
+    if (inputState.revive && frame.canRevive) watch('revive').then((ok) => (reviving = !!ok))
+    inputState.revive = false
+    if (reviving) hud.hideDown()
+    frame.reviving = reviving
+    inputState.respawn = false
+  }
+  let asking = false
+  let reviving = false // the server is checking the video
+  let revived = 0 // since the last ordinary respawn
 
   // In a hidden tab time stands still for the effects: they would all go off together on return.
   function boom(x, y, z, size) {
@@ -177,9 +314,17 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
 
   function onEvent(type, d) {
     if (type === 'hit') {
+      hits++
       hud.hitMark()
       play.hit()
       fight = 5
+      const part = bossPart(d.id)
+      if (part >= 0) {
+        boss.hit(part)
+        const m = boss.where(part)
+        if (m) fx.spark(m.x, m.y, m.z)
+        return
+      }
       const p = pilots.get(d.id)
       if (p) fx.spark(p.pose.x, p.pose.y, p.pose.z)
       else if (d.target >= 0) {
@@ -190,6 +335,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     } else if (type === 'hurt') {
       play.hurt()
       fight = 6
+      if (d.weapon === 'boss') boss.shootAt(pose.x, pose.y, pose.z)
       hurtGlow = Math.min(1, hurtGlow + (d.weapon === 'missile' ? 0.9 : 0.35))
       cam.shake(d.weapon === 'missile' ? 1.2 : 0.4)
     } else if (type === 'boom') {
@@ -208,9 +354,45 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
         play.whoosh()
         hud.banner('Close call!', `+${d.points} points`)
       } else hud.banner(d.name, `Stunt route  +${d.points} points`)
+    } else if (type === 'part') {
+      boss.pop(d.i)
+      const name = boss.where(d.i)?.name
+      if (name === 'Core') {
+        hud.banner('Airship destroyed!', `Last hit: ${nameOf(d.by)}`)
+        play.streak(8)
+      } else {
+        play.takedown()
+        hud.banner(`${name} destroyed!`, boss.left > 1 ? `${boss.left - 1} to go, then the core` : 'The core is open!')
+      }
+    } else if (type === 'results') {
+      hud.hideDown()
+      hud.results(d.rows.map((r) => ({ ...r, me: own(r.id) })), d.boss)
+      if (own(d.rows[0]?.id) && d.rows[0].score > 0) play.streak(8)
+      else play.bonus()
+    } else if (type === 'revive') {
+      if (d.ok) revived++
+      else {
+        reviving = false
+        hud.feed('That video did not count', true)
+      }
+    } else if (type === 'profile') hangar.setProfile(d)
+    else if (type === 'shop') {
+      hangar.answer(d)
+      if (d.ok) play.bonus()
+      else play.denied()
+    } else if (type === 'mission') {
+      hud.banner(/mastery|Flight Log/.test(d.text) ? 'Next step!' : 'Mission done!', d.crates ? `${d.text}: a crate` : d.look ? `${d.text}: ${lookOf(d.look).name}` : `${d.text}  +$${d.cash}`)
+      play.streak(3)
+    } else if (type === 'earned') hud.earned(d.cash, d.idle)
+    else if (type === 'round') {
+      hud.results(null)
+      if (d.boss) {
+        hud.banner('Boss airship!', 'Everybody against it. Shoot its turrets and engines')
+        play.streak(5)
+      } else hud.banner(`Round ${d.no}`, `${getMap(mapOfRound(d.no)).name}: highest score wins`)
     } else if (type === 'cash') {
       if (d.amount) play.cash()
-      hud.cash(d.amount, d.repeat ? 'same player again' : { assist: 'assist', balloon: 'balloon', tank: 'fuel tank', cargo: 'cargo' }[d.kind] ?? '')
+      hud.cash(d.amount, d.repeat ? 'same player again' : { assist: 'assist', balloon: 'balloon', tank: 'fuel tank', cargo: 'cargo', round: 'for taking part', win: 'you won!', part: 'airship part', boss: 'airship down', final: 'last hit', double: 'round doubled' }[d.kind] ?? '')
     } else if (type === 'pop') {
       if (!document.hidden) world.targets.pop(d.i)
     } else if (type === 'down') onDown(d)
@@ -222,9 +404,12 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     boom(at.x, at.y, at.z, 1.25)
     play.explosion(at.x, at.y, at.z, 1.3)
     if (victim) victim.gone = true
+    const party = !document.hidden && pilots.get(d.by)?.boom
+    if (party) fx.celebrate(party, at.x, at.y, at.z)
     const mine = own(d.by) || own(d.id) || victim?.leader === net.id
     const by = d.byWing ? `${nameOf(d.by)}'s duplicate` : nameOf(d.by)
-    if (!d.by && d.weapon === 'aa') hud.feed(`${nameOf(d.baseOf)}'s base ▸ ${nameOf(d.id)}`, mine || own(d.baseOf))
+    if (d.weapon === 'boss') hud.feed(`Airship ▸ ${nameOf(d.id)}`, mine)
+    else if (!d.by && d.weapon === 'aa') hud.feed(`${nameOf(d.baseOf)}'s base ▸ ${nameOf(d.id)}`, mine || own(d.baseOf))
     else if (d.by) hud.feed(`${by} ${d.weapon === 'missile' ? '▲' : d.weapon === 'crash' ? '↯' : '▸'} ${nameOf(d.id)}`, mine)
     else hud.feed(`${nameOf(d.id)} crashed`, mine)
     if (d.streak >= 5 && !own(d.by)) hud.feed(`★ Bounty on ${nameOf(d.by)}: ${d.streak} in a row`, false)
@@ -245,9 +430,10 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
       hud.banner('Assist', nameOf(d.id))
     }
     if (victim?.leader === net.id) hud.feed(`Your duplicate is back in ${WING.respawn} s`, true)
-    if (own(d.id)) {
+    if (own(d.id) && !round.over) {
       alive = false
       cam.shake(1.6)
+      if (d.weapon === 'boss') return hud.showDown('The airship got you', 'Keep moving, and come at it from where its turrets are gone')
       const how = { guns: 'with guns', missile: 'with a missile', crash: 'You hit the scenery', aa: 'with help from base guns' }[d.weapon]
       const bot = pilots.get(d.by)?.bot ? ' (bot)' : ''
       if (!d.by && d.weapon === 'aa') hud.showDown('Base guns got you', 'Stay outside the red ring around other bases')
@@ -277,7 +463,34 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     resetAim(s.yaw, s.pitch)
     if (hinted) return
     hinted = true
+    if (me.xp === 0) return (lesson = 0) // taught one thing at a time
     hud.hint(inputState.touch ? 'Left thumb steers. Point at a jet and the guns fire by themselves' : 'Mouse steers, left button fires, right button launches a missile. Click to lock the mouse', 12)
+  }
+
+  // The first flight: each line stays until it has been done, or for a while.
+  const LESSONS = [
+    { text: () => (inputState.touch ? 'Left thumb steers your jet' : 'Move the mouse to steer. Click to lock it'), done: () => turned > 1.2 },
+    { text: () => (inputState.touch ? 'Point at a jet: the guns fire by themselves' : 'Hold the left button to shoot'), done: () => hits > 0 },
+    { text: () => (inputState.touch ? 'Keep a jet in the circle until it locks, then tap the missile' : 'Keep a jet in the circle until it locks, then right click'), done: () => fired > 0 },
+    { text: () => (inputState.touch ? 'A missile is after you? Tap the flares' : 'A missile is after you? Press F for flares'), done: () => flared > 0 },
+    { text: () => 'Fly home and press LAND to repair and visit the hangar', done: () => false },
+  ]
+  let lesson = -1
+  let doubled = false // this round's Cash
+  let lessonTime = 0
+  let turned = 0, hits = 0, fired = 0, flared = 0
+  function teach(dt) {
+    if (lesson < 0 || !alive || predictor.state.ground) return
+    turned += (Math.abs(predictor.state.yawRate) + Math.abs(predictor.state.pitchRate)) * dt
+    const now = LESSONS[lesson]
+    if (lessonTime === 0) hud.hint(now.text(), 30)
+    lessonTime += dt
+    if (lessonTime < 2.5 || !(now.done() || lessonTime > 28)) return
+    lessonTime = 0
+    if (++lesson >= LESSONS.length) {
+      lesson = -1
+      hud.hint('', 0.01)
+    } else play.bonus()
   }
 
   // --- Simulation steps ----------------------------------------------------------------------
@@ -288,7 +501,11 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     if (s.ground) return taxi(input, s)
     if (baseDistance(home(), s) < AA.range) input.buttons &= ~BTN.FIRE // the server does the same
     if (input.buttons & 2 && !(me.lockT >= 0.999 && me.missiles > 0)) play.denied()
-    else if (input.buttons & 2) play.missile()
+    else if (input.buttons & 2) {
+      play.missile()
+      fired++
+    }
+    if (input.buttons & BTN.FLARE) flared++
     const wasRolling = s.rollT > 0
     const shot = predictor.step(input)
     net.send(input)
@@ -380,7 +597,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     const load = clamp(Math.abs(mine ? o.bank : o.roll) * 0.6, 0, 0.5)
     p.trails.forEach((t, i) => {
       if (!t) return
-      TIP.set(i ? 8.2 : -8.2, 0, 5).applyMatrix4(p.view.root.matrixWorld)
+      TIP.set(i ? p.view.span : -p.view.span, 0, 5 + p.view.sweep).applyMatrix4(p.view.root.matrixWorld)
       fx.trails.feed(t, TIP.x, TIP.y, TIP.z, ground ? 0 : boosting ? 0.85 : 0.22 + load, fxDt)
     })
     if (p.dist > 1600 || ground) return
@@ -474,6 +691,16 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     else if (walk.on) action = walk.near ? 'GET IN' : ''
     else if (ground === GROUND.PARKED) action = 'GET OUT'
     else action = ground === GROUND.AIR && safe && leftHome ? 'LAND' : ''
+    const canShop = live && ground === GROUND.PARKED && !round.over
+    if (hangar.isOpen && (inputState.hangar || !canShop)) hangar.close()
+    else if (inputState.hangar && canShop) {
+      hangar.open()
+      if (document.pointerLockElement) document.exitPointerLock()
+    }
+    inputState.hangar = false
+    inputState.menu = hangar.isOpen
+    frame.hangar = canShop && !hangar.isOpen
+    frame.news = hangar.news
     if (inputState.action) {
       if (action === 'LAND') press.land()
       else if (action === 'GET OUT') {
@@ -497,9 +724,16 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     const renderTick = clock.renderTick(now)
     const live = alive && me && net.live
 
-    inputState.parked = !!live && !walk.on && predictor.state.ground === GROUND.PARKED
+    inputState.parked = !!live && !walk.on && !hangar.isOpen && predictor.state.ground === GROUND.PARKED
     updateInput(dt, predictor.state)
-    if (live) {
+    waitForRespawn()
+    teach(dt)
+    wave(dt)
+    frame.canDouble = round.over && !doubled && !watching && bloxity.canWatch()
+    if (inputState.double && frame.canDouble) watch('cash').then((ok) => (doubled = !!ok))
+    inputState.double = false
+    if (!round.over) doubled = false
+    if (live && !bloxity.adBreak.on) {
       owed = Math.min(owed + dt, STEP * 8) // a long stall is dropped: the server flew meanwhile
       while (owed >= STEP) {
         owed -= STEP
@@ -538,6 +772,12 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     // Who can be shot, and who the assist would pick: the same rule as the server's.
     const s = predictor.state
     targets.length = friends.length = 0
+    boss.update(dt, time, renderTick * STEP, camera.position, clearView)
+    for (const m of boss.marks) {
+      m.lock = me?.lock === m.id ? Math.max(0.02, me.lockT) : 0
+      m.dist = Math.hypot(m.x - pose.x, m.y - pose.y, m.z - pose.z)
+      targets.push(m)
+    }
     whooshWait -= dt
     let closest = 1e9
     for (const p of pilots.values()) {
@@ -547,7 +787,7 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
       t.y = p.pose.y
       t.z = p.pose.z
       t.dist = Math.hypot(t.x - pose.x, t.y - pose.y, t.z - pose.z)
-      t.name = p.name
+      t.name = round.rush && p.id === round.leader ? `♛ ${p.name}` : p.name
       t.bot = p.bot
       t.hp = p.hp
       t.maxHp = p.maxHp
@@ -671,6 +911,12 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     }
     const range = Math.hypot(pose.x, pose.z)
     frame.time = time
+    frame.left = me ? round.left : -1
+    frame.over = round.over
+    frame.boss = boss.here ? boss.health : -1
+    frame.bossLeft = boss.left
+    frame.rush = round.rush
+    if (me) bloxity.setScreen(hangar.isOpen ? 'panel' : round.over ? 'results' : alive && s.ground ? 'lobby' : 'gameplay')
     frame.alive = alive && !!me
     frame.ground = frame.alive && s.ground > 0
     frame.parked = frame.alive && net.live && s.ground === GROUND.PARKED && !walk.on
@@ -692,6 +938,24 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     frame.pilots = players
     frame.wings = me?.wings ?? null
     frame.cash = me?.cash ?? null
+    frame.save = me?.save ?? ''
+    if (me && hangar.isOpen) hangar.setMoney(me.cash, me.xp)
+    if (me && me.xp !== frame.xp) {
+      const n = levelOf(me.xp)
+      if (frame.level && n > frame.level && me.save !== '' && frame.save === frame.wasSave) {
+        // After whatever earned it has been read.
+        setTimeout(() => {
+          hud.banner(`Level ${n}!`, 'New things in the hangar')
+          play.streak(5)
+        }, 2200)
+      }
+      frame.xp = me.xp
+      frame.level = n
+    }
+    frame.wasSave = frame.save
+    frame.goal = me && (frame.ground || round.over) ? nextGoal(hangar.profile, me.cash, me.xp) : ''
+    frame.maxHp = mine?.maxHp ?? HEALTH.max
+    frame.carried = JETS.find((j) => j.id === hangar.profile?.jet)?.missiles ?? 2
     frame.hp = me?.hp ?? 0
     frame.protect = me?.protect ?? 0
     frame.safe = safe
@@ -710,15 +974,23 @@ export function createGame({ scene, camera, map, mapView, fx, shadows, sun, rich
     boardWait -= dt
     if (want && (!boardShown || boardWait <= 0)) {
       boardWait = 0.4
-      hud.board([...pilots.values()].filter((p) => !p.leader).sort((a, b) => b.score - a.score || a.deaths - b.deaths).map((p) => ({ name: p.name, bot: p.bot, me: own(p.id), score: p.score, kills: p.kills, deaths: p.deaths })))
+      hud.board([...pilots.values()].filter((p) => !p.leader).sort((a, b) => b.score - a.score || a.deaths - b.deaths).map((p) => ({ name: p.name, title: p.title, prestige: p.prestige, level: p.bot ? 0 : p.level, bot: p.bot, me: own(p.id), score: p.score, kills: p.kills, deaths: p.deaths })))
     } else if (!want && boardShown) hud.board(null)
     boardShown = want
   }
 
   return {
     update,
+    // The map has other contents now; bases and their guns stay.
+    useMap(view) {
+      mapView = view
+      world.dispose()
+      world = createLife(scene, map, fx, play)
+    },
     on: { patch: onPatch, me: onMe, event: onEvent },
     toggleBoard: () => (boardOpen = !boardOpen),
+    watch,
+    get ownPaint() { return Number(pilots.get(net.id)?.view.look.split('/')[1] ?? 0) },
     focus: pose, // where the own jet is drawn
     get heat() { return alive && me ? (wasBoosting ? 1 : 0.45) : 0 },
     get playing() {

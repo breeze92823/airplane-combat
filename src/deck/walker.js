@@ -47,6 +47,7 @@ export function createWalk(scene) {
     get debug() {
       return w
     },
+    body,
     // The avatar was (re)built.
     setPilot(p) {
       pilot = p
@@ -112,6 +113,9 @@ export function createWalk(scene) {
       body.position.set(at.x, w.y, at.z)
       body.rotation.y = w.facing + base.yaw
       pilot.animator.update(dt, { grounded: w.grounded, speed: speed / PILOT_SCALE, verticalVelocity: w.vy, turn: 0 })
+      const strolling = w.grounded && speed > 0.5 && speed < WALK.speed * 1.25
+      if (speed > 0.5 || !w.grounded) pilot.emote.stop()
+      if (!pilot.emote.update(dt) && strolling) pilot.walk.update(dt, { rate: speed / WALK.speed })
       if (w.grounded) stride += speed * dt
       if (stride > WALK.stride) {
         stride = 0

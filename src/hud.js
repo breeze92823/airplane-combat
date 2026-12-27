@@ -4,7 +4,6 @@ import './hud.css'
 import { Vector3 } from 'three'
 import * as bloxity from './bloxity.js'
 import { FONT_FAMILY, GAME_TITLE } from './config.js'
-import { HEALTH, MISSILE } from './shared/tuning.js'
 
 const el = (tag, className, parent, text = '') => {
   const e = document.createElement(tag)
@@ -27,6 +26,7 @@ export function createHud({ onScoreTap, onAction }) {
   const score = el('button', 'hud-score', right)
   score.type = 'button'
   score.setAttribute('aria-label', 'Scoreboard')
+  const timer = el('em', '', score)
   const scoreValue = el('b', '', score, '0')
   const rank = el('span', '', score)
   score.addEventListener('pointerdown', (e) => {
@@ -40,6 +40,11 @@ export function createHud({ onScoreTap, onAction }) {
   const wings = el('div', 'hud-wings', purse)
   wings.setAttribute('aria-label', 'Your duplicates')
   const wingChips = [el('span', '', wings), el('span', '', wings)]
+  const goal = el('div', 'hud-save goal', right)
+  goal.hidden = true
+  // Only when Cash is not kept: nobody is signed in, or it cannot be saved right now.
+  const saveNote = el('div', 'hud-save', right)
+  saveNote.hidden = true
   const feed = el('div', 'hud-feed', right)
   const fps = el('div', 'hud-fps', right)
   fps.hidden = true
@@ -47,6 +52,11 @@ export function createHud({ onScoreTap, onAction }) {
   const top = el('div', 'hud-top', root)
   const banner = el('div', 'hud-banner', top)
   const pops = el('div', 'hud-pops', top)
+  // The airship: all its health in one bar.
+  const bossBar = el('div', 'hud-boss', root)
+  bossBar.hidden = true
+  const bossText = el('span', '', bossBar)
+  const bossFill = el('i', '', el('div', '', bossBar))
   const warn = el('div', 'hud-warn', top)
   warn.hidden = true
 
@@ -78,14 +88,27 @@ export function createHud({ onScoreTap, onAction }) {
   const action = bigButton('action', 'hud-launch second', 'G')
   const launch = bigButton('launch', 'hud-launch', 'Space')
   launch.label.textContent = 'LAUNCH'
+  const shop = bigButton('hangar', 'hud-launch second hangar', 'H')
+  shop.label.textContent = 'HANGAR'
+  const again = bigButton('respawn', 'hud-launch respawn', 'Space')
+  // A small film strip says: this plays a video.
+  const video = bigButton('revive', 'hud-launch second video', '')
+  video.label.textContent = '🎬 REVIVE'
+  const twice = bigButton('double', 'hud-launch second video', '')
+  twice.label.textContent = '🎬 DOUBLE CASH'
   const hint = el('div', 'hud-hint gone', root)
   const card = el('div', 'hud-card', root)
   card.hidden = true
   const cardTitle = el('h2', '', card)
   const cardText = el('p', '', card)
-  const cardCount = el('p', 'count', card)
   const board = el('div', 'hud-board', root)
   board.hidden = true
+  const results = el('div', 'hud-board hud-results', root)
+  results.hidden = true
+  const resultsTitle = el('h2', '', results)
+  const resultsTable = el('table', '', results)
+  const resultsPay = el('p', 'pay', results)
+  const resultsNext = el('p', '', results)
   const status = el('div', 'hud-status', root)
   el('h1', '', status, GAME_TITLE)
   const statusText = el('p', '', status, 'Loading…')
@@ -132,6 +155,7 @@ export function createHud({ onScoreTap, onAction }) {
   const reserved = (x, y) => areas.some((a) => x > a.left - 14 && x < a.left + a.width + 14 && y > a.top - 14 && y < a.top + a.height + 14)
 
   let lastScore = 0
+  let wasOver = false
   let lastHp = 0
   // Restarts the short animation of an element (class `bump`).
   const bump = (node) => {
@@ -391,9 +415,42 @@ export function createHud({ onScoreTap, onAction }) {
       if (f.score > lastScore) bump(scoreValue)
       lastScore = f.score
       setText(scoreValue, f.score.toLocaleString('en'))
+      setText(timer, f.left < 0 ? '' : `${Math.floor(f.left / 60)}:${String(f.left % 60).padStart(2, '0')}`)
+      timer.classList.toggle('rush', !!f.rush)
+      // Only when it ends: the table may arrive a moment before the state says the round is over.
+      if (wasOver && !f.over) results.hidden = true
+      wasOver = f.over
+      if (f.over) setText(resultsNext, `Next round in ${f.left}`)
+      bossBar.hidden = !(f.boss >= 0) || f.over
+      if (f.boss >= 0) {
+        setText(bossText, f.boss === 0 ? 'Airship down!' : f.bossLeft ? `Airship: ${f.bossLeft} parts guard the core` : 'Airship: shoot the core!')
+        bossFill.style.transform = `scaleX(${f.boss.toFixed(3)})`
+      }
+      again.b.hidden = !(f.wait >= 0) || f.reviving
+      video.b.hidden = !f.canRevive
+      twice.b.hidden = !f.canDouble
+      actions.classList.toggle('over', !!f.over)
+      if (f.wait >= 0) setText(again.label, f.wait > 0 ? `RESPAWN ${Math.ceil(f.wait)}` : 'RESPAWN')
+      again.b.classList.toggle('waiting', f.wait > 0)
+      actions.classList.toggle('dead', f.wait >= 0)
       setText(rank, f.rank ? `${f.rank} of ${f.pilots}` : '')
       money.hidden = f.cash === null
-      if (f.cash !== null) setText(money, `$${f.cash.toLocaleString('en')}`)
+      if (f.cash !== null) setText(money, `${f.level ? `Lv ${f.level}  ` : ''}$${f.cash.toLocaleString('en')}`)
+      // The invitation waits on the ground, the warning is always there.
+      const note = f.save === 'off' ? 'Cash is not saving yet' : f.save === 'guest' && f.ground ? 'Sign in to keep your Cash' : ''
+      if (saveNote.hidden !== !note) {
+        saveNote.hidden = !note
+        layout() // the kill feed moves
+      }
+      if (note) setText(saveNote, note)
+      if (goal.hidden !== !f.goal) {
+        goal.hidden = !f.goal
+        layout()
+      }
+      if (f.goal) setText(goal, f.goal)
+      shop.b.hidden = !f.hangar
+      shop.b.classList.toggle('dot', !!f.news)
+      saveNote.classList.toggle('off', f.save === 'off')
       wings.hidden = !f.wings?.length
       f.wings?.forEach((wait, i) => {
         if (!wingChips[i]) return
@@ -401,20 +458,21 @@ export function createHud({ onScoreTap, onAction }) {
         wingChips[i].classList.toggle('off', wait > 0)
       })
       vitals.hidden = !f.alive || f.ground
-      launch.b.hidden = !f.parked
-      action.b.hidden = !f.action
+      launch.b.hidden = !f.parked || f.over
+      action.b.hidden = !f.action || f.over
+      hint.hidden = f.over || f.wait >= 0
       if (f.action) setText(action.label, f.action)
       actions.classList.toggle('low', f.parked)
       document.body.classList.toggle('acting', !!f.action && !f.parked)
       if (f.hp < lastHp - 1) bump(health.b)
       lastHp = f.hp
-      setBar(health, f.hp / HEALTH.max)
+      setBar(health, f.hp / f.maxHp)
       setText(health.text, f.safe ? 'Home: safe, guns off' : f.protect > 0 ? `Shield ${Math.ceil(f.protect)}` : String(Math.ceil(f.hp)))
-      health.b.classList.toggle('low', f.hp < 35)
+      health.b.classList.toggle('low', f.hp < f.maxHp * 0.35)
       setBar(boost, f.boost)
       boost.b.classList.toggle('locked', f.boostLock)
       const full = f.lock >= 1
-      setText(missiles, `${'▲'.repeat(f.missiles)}${'△'.repeat(MISSILE.carried - f.missiles)} Missile  E`)
+      setText(missiles, `${'▲'.repeat(f.missiles)}${'△'.repeat(Math.max(0, f.carried - f.missiles))} Missile  E`)
       missiles.classList.toggle('ready', full)
       missiles.classList.toggle('off', f.missiles < 1)
       setText(flares, f.flare > 0 ? `Flares ${Math.ceil(f.flare)}` : 'Flares  F')
@@ -424,7 +482,6 @@ export function createHud({ onScoreTap, onAction }) {
       if (f.warning) setText(warn, f.warning)
       hurt.style.opacity = f.hurt.toFixed(2)
       cloud.style.opacity = f.cloud.toFixed(2)
-      if (!card.hidden) setText(cardCount, f.alive ? '' : `Back in ${Math.max(1, Math.ceil(f.respawn))}…`)
 
       if (hintTimer > 0 && (hintTimer -= dt) <= 0) hint.classList.add('gone')
       if (bannerTimer > 0 && (bannerTimer -= dt) <= 0) {
@@ -473,10 +530,28 @@ export function createHud({ onScoreTap, onAction }) {
     showDown(title, line) {
       cardTitle.textContent = title
       cardText.textContent = line
-      cardCount.textContent = ''
       card.hidden = false
     },
     hideDown: () => (card.hidden = true),
+    // The round is over. rows as for board(), null to close.
+    results(rows, boss = '') {
+      results.hidden = !rows
+      if (!rows) return
+      const won = rows[0]?.me && rows[0].score > 0
+      resultsTitle.textContent = boss === 'down' ? 'Airship destroyed!' : boss === 'away' ? 'The airship got away' : won ? 'You won the round!' : rows[0]?.score > 0 ? `${rows[0].name} wins the round` : 'Round over'
+      resultsPay.textContent = ''
+      resultsTable.replaceChildren(...rows.map((r, i) => {
+        const tr = el('tr', r.me ? 'me' : '')
+        el('td', '', tr, i ? String(i + 1) : '♛')
+        const name = el('td', '', tr, r.name)
+        if (r.bot) el('span', 'tag', name, 'BOT')
+        el('td', '', tr, r.score.toLocaleString('en'))
+        return tr
+      }))
+    },
+    earned(cash, idle) {
+      resultsPay.textContent = idle && !cash ? 'Fly for a minute to get paid' : `You earned $${cash.toLocaleString('en')}`
+    },
     // rows: sorted [{ name, bot, me, score, kills, deaths }], or null to close.
     board(rows) {
       board.hidden = !rows
@@ -489,6 +564,9 @@ export function createHud({ onScoreTap, onAction }) {
         el('td', '', tr, String(i + 1))
         const name = el('td', '', tr, r.name)
         if (r.bot) el('span', 'tag', name, 'BOT')
+        if (r.prestige) el('span', 'tag title', name, `✦${r.prestige}`)
+        if (r.level) el('span', 'tag', name, `Lv ${r.level}`)
+        if (r.title) el('span', 'tag title', name, r.title)
         for (const n of [r.score, r.kills, r.deaths]) el('td', '', tr, String(n))
       })
       board.replaceChildren(table)

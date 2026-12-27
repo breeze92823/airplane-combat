@@ -2,7 +2,9 @@ import assert from 'node:assert'
 import test from 'node:test'
 import { PAINTS } from '../src/config.js'
 import { detailPixels } from '../src/render/detailMap.js'
-import { buildGear, buildJet, HINGES, painted, paintColors, PART, PARTS } from '../src/render/jetModel.js'
+import { buildGear, buildJet, hingesOf, painted, paintColors, PART, PARTS } from '../src/render/jetModel.js'
+import { SHAPES } from '../src/render/jetShapes.js'
+import { JETS } from '../src/shared/jets.js'
 import { BASE } from '../src/shared/tuning.js'
 
 const LIMIT = [600, 2200, 5500] // triangles: far, middle, near
@@ -18,11 +20,28 @@ test('every level of detail is within its budget and the same size', () => {
   }
 })
 
+test('every jet of the shop has its own shape, within budget, with all moving parts', () => {
+  assert.deepEqual(Object.keys(SHAPES), JETS.map((j) => j.id))
+  const seen = new Set()
+  for (const { id } of JETS) {
+    for (const level of [0, 1, 2]) {
+      const g = buildJet(level, id)
+      assert.ok(g.index.count / 3 <= LIMIT[level] * 1.1, `${id} ${level}: ${g.index.count / 3} triangles`)
+      for (const k of ['position', 'normal', 'uv']) assert.ok(g.attributes[k].array.every(Number.isFinite), `${id} ${k}`)
+      if (level) continue
+      g.computeBoundingBox()
+      const { min, max } = g.boundingBox
+      seen.add([min, max].flatMap((p) => p.toArray().map((x) => x.toFixed(1))).join())
+    }
+  }
+  assert.equal(seen.size, 8)
+})
+
 test('all moving parts exist and their hinges are unit axes', () => {
   const used = new Set([...buildJet(2).attributes.part.array, ...buildGear().attributes.part.array])
   for (const [name, id] of Object.entries(PART)) assert.ok(used.has(id), name)
   assert.equal(used.size, PARTS) // the body is part 0
-  for (const h of HINGES) assert.ok(Math.abs(Math.hypot(...h.axis) - 1) < 1e-6)
+  for (const id in SHAPES) for (const h of hingesOf(id)) assert.ok(Math.abs(Math.hypot(...h.axis) - 1) < 1e-6)
 })
 
 test('the wheels stand on the deck', () => {

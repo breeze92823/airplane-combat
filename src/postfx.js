@@ -205,6 +205,7 @@ export function createPostFx(renderer, scene, camera, sun) {
   return {
     last,
     setClouds: (c) => (clouds = c),
+    setSun: () => finish.uniforms.sunColor.value.set(SKY.sunColor),
     // Heat behind the own jet. pose: as drawn; strength 0..1.
     heat(pose, strength) {
       const h = finish.uniforms.haze.value

@@ -66,18 +66,27 @@ export function setVolume(kind, v) {
   music.gain.setTargetAtTime(volume.music ** 1.5 * 0.5, ctx.currentTime, 0.05)
 }
 
+// An ad has the speakers.
+let silenced = false
+export function silence(on) {
+  silenced = on
+  if (!ctx) return
+  if (on) ctx.suspend().catch(() => {})
+  else if (!document.hidden) ctx.resume().catch(() => {})
+}
+
 // Browsers only allow sound after a click, key or tap.
 export function installAudio() {
   prepareSounds()
   const unlock = () => {
     if (!ctx) start()
-    if (ctx?.state === 'suspended' && !document.hidden) ctx.resume().catch(() => {})
+    if (ctx?.state === 'suspended' && !document.hidden && !silenced) ctx.resume().catch(() => {})
   }
   for (const type of ['pointerdown', 'pointerup', 'keydown', 'touchend']) window.addEventListener(type, unlock, { passive: true })
   document.addEventListener('visibilitychange', () => {
     if (!ctx) return
     if (document.hidden) ctx.suspend().catch(() => {})
-    else ctx.resume().catch(() => {})
+    else if (!silenced) ctx.resume().catch(() => {})
   })
 }
 

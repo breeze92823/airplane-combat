@@ -1,5 +1,5 @@
 // Draws a map from shared/map.js: land (terrain.js), rocks, palms, huts, stunt rings, sea and clouds.
-import { CircleGeometry, Color, Mesh, MeshBasicMaterial, TorusGeometry } from 'three'
+import { CircleGeometry, Color, Group, Mesh, MeshBasicMaterial, TorusGeometry } from 'three'
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { archPoints, GRID } from '../shared/map.js'
 import { mulberry32 } from '../shared/math.js'
@@ -20,13 +20,13 @@ function still(o) {
   return o
 }
 
-function buildRocks(scene, map, material) {
+function buildRocks(scene, map, material, colors) {
   const b = new Builder()
   const rand = mulberry32(21)
   const tint = (hex) => () => C(hex).multiplyScalar(0.86 + rand() * 0.24)
   map.arches.forEach((a, index) => {
     const pts = archPoints(a, 14)
-    const colour = tint(index === 0 ? '#ff7f7a' : '#ff9d5c')
+    const colour = tint(colors.arch[index === 0 ? 0 : 1])
     const rings = pts.map((p, i) => {
       const q = pts[Math.min(i + 1, pts.length - 1)]
       const o = pts[Math.max(i - 1, 0)]
@@ -47,7 +47,7 @@ function buildRocks(scene, map, material) {
     b.tube(rings, colour)
   })
   for (const s of map.stacks) {
-    const colour = tint('#e8a070')
+    const colour = tint(colors.stack)
     const rings = Array.from({ length: 7 }, (_, i) => {
       const y = -12 + (i / 6) * (s.h + 12)
       return {
@@ -59,7 +59,7 @@ function buildRocks(scene, map, material) {
         }),
       }
     })
-    b.tube(rings, (i, k) => (i === 6 ? C('#7bd455') : colour(i, k)))
+    b.tube(rings, (i, k) => (i === 6 ? C(colors.stackTop) : colour(i, k)))
   }
   scene.add(still(new Mesh(toCreasedNormals(b.build(), 0.75), material)))
 }
@@ -73,11 +73,15 @@ function buildRings(scene, map) {
 }
 
 // sun: direction towards it. rich: the versions for stronger devices. last: postfx.js, the frame before.
-export function createMapView(scene, map, renderer, sun, rich, last) {
-  const terrain = createTerrain(scene, map, sun, rich)
-  buildRocks(scene, map, terrain.rock)
+// mood: moods.js, already in use.
+export function createMapView(world, map, renderer, sun, rich, last, mood) {
+  const scene = new Group() // everything of this map, so that it can go as a whole
+  scene.matrixAutoUpdate = false
+  world.add(scene)
+  const terrain = createTerrain(scene, map, sun, rich, mood.ground)
+  buildRocks(scene, map, terrain.rock, mood.ground)
   buildBases(scene, map)
-  const foliage = createFoliage(scene, map, renderer, sun, terrain.light, rich)
+  const foliage = createFoliage(scene, map, renderer, sun, terrain.light, rich, mood)
   const rings = buildRings(scene, map)
   const ocean = createOcean(scene, map, sun, rich, last)
   const places = createPlaces(scene, map, ocean.foamMap)
@@ -92,6 +96,22 @@ export function createMapView(scene, map, renderer, sun, rich, last) {
     vent = { x: v.x, y, z: v.z }
   }
   return {
+    // The next map takes over: give the graphics chip its memory back.
+    dispose() {
+      world.remove(scene)
+      scene.traverse((o) => {
+        o.geometry?.dispose()
+        for (const m of [o.material].flat()) {
+          m?.dispose?.()
+          // Its own pictures too; what belongs to a render target goes with that.
+          for (const u of Object.values(m?.uniforms ?? {})) if (u.value?.isTexture && !u.value.isRenderTargetTexture) u.value.dispose()
+        }
+        if (o.isInstancedMesh || o.isBatchedMesh) o.dispose()
+      })
+      terrain.dispose()
+      foliage.dispose()
+      clouds.dispose()
+    },
     vent, // where the volcano smokes
     gust: foliage.gust,
     wake: ocean.wake,

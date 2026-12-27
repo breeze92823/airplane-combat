@@ -4,6 +4,7 @@
 import { BufferAttribute, BufferGeometry, Color, Vector3 } from 'three'
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TILE } from './detailMap.js'
+import { shapeOf } from './jetShapes.js'
 
 const lerp = (a, b, t) => a + (b - a) * t
 const v = (p) => new Vector3(...p)
@@ -133,7 +134,12 @@ const HULL = [
   [-3, 1.62, 1.35, 0.1, 2.5], [1.5, 1.8, 1.4, 0.15, 2.8], [5.2, 1.72, 1.2, 0.15, 2.8], [7.5, 1.4, 0.88, 0.1, 2.6],
 ]
 // Any z on the fuselage: smooth between the sections above.
-function hullAt(z) {
+function hullAt(z, S) {
+  const at = hullCurve(z)
+  at[1] *= S.body
+  return at
+}
+function hullCurve(z) {
   let i = 1
   while (i < HULL.length - 1 && HULL[i][0] < z) i++
   const p1 = HULL[i - 1], p2 = HULL[i], p0 = HULL[i - 2] ?? p1, p3 = HULL[i + 1] ?? p2
@@ -169,10 +175,10 @@ function section(s, from, to, fine) {
 }
 const spread = (at, spans, from, to, fine) => spans.map((t) => section(at(t), from, to, fine))
 
-const wing = (s) => (t) => ({ x: s * lerp(1.4, 8.2, t), y: lerp(0, -0.25, t), le: lerp(-2.9, 3, t), te: lerp(5.7, 5.25, t), th: lerp(0.3, 0.11, t), n: [0, 1] })
+const wing = (s, S) => (t) => ({ x: s * lerp(1.4, S.span, t), y: lerp(0, -0.25, t), le: lerp(5.7 - 8.6 * S.chord, 3 + S.sweep, t), te: lerp(5.7, 5.25 + S.sweep, t), th: lerp(0.3, 0.11, t), n: [0, 1] })
 const strake = (s) => (t) => ({ x: s * lerp(0.9, 2.7, t), y: 0.12, le: lerp(-6.6, -1.9, t ** 0.8), te: -0.6, th: lerp(0.16, 0.05, t), n: [0, 1] })
-const fin = (s) => (t) => ({ x: s * lerp(1.2, 2.55, t), y: lerp(0.8, 4.5, t), le: lerp(3.1, 7.1, t), te: lerp(7.7, 8.8, t), th: lerp(0.2, 0.09, t), n: [s * 0.94, -0.34] })
-const stab = (s) => (t) => ({ x: s * lerp(1.55, 4.8, t), y: lerp(-0.1, -0.3, t), le: lerp(5.5, 8.2, t), te: lerp(8.8, 9.7, t), th: lerp(0.17, 0.08, t), n: [0, 1] })
+const fin = (s, S) => (t) => ({ x: s * lerp(1.2, 2.55 + S.lean, t), y: lerp(0.8, 0.8 + 3.7 * S.fin, t), le: lerp(3.1, 7.1, t), te: lerp(7.7, 8.8, t), th: lerp(0.2, 0.09, t), n: [s * 0.94, -0.34] })
+const stab = (s, S) => (t) => ({ x: s * lerp(1.55, 1.55 + 3.25 * S.tail, t), y: lerp(-0.1, -0.3, t), le: lerp(5.5, 8.2, t), te: lerp(8.8, 9.7, t), th: lerp(0.17, 0.08, t), n: [0, 1] })
 
 const HINGE = 0.76 // of the chord, where the control surfaces start
 const hingeOn = (at, t0, t1, c, sign) => {
@@ -181,24 +187,29 @@ const hingeOn = (at, t0, t1, c, sign) => {
   return { at: a.toArray(), axis: axis.toArray() }
 }
 // Turning a part by a positive angle moves its trailing edge down (rudders: to the right).
-export const HINGES = Array.from({ length: PARTS }, () => ({ at: [0, 0, 0], axis: [1, 0, 0] }))
-for (const s of [1, -1]) {
-  const k = s > 0 ? 0 : 1
-  HINGES[PART.AILERON_R + k] = hingeOn(wing(s), 0.4, 0.94, HINGE, s)
-  HINGES[PART.FLAP_R + k] = hingeOn(wing(s), 0.1, 0.4, HINGE, s)
-  HINGES[PART.STAB_R + k] = { at: [s * 1.5, -0.1, 7.4], axis: [1, 0, 0] }
-  HINGES[PART.RUDDER_R + k] = hingeOn(fin(s), 0.12, 0.86, 0.7, 1)
-  HINGES[PART.NOZZLE_R + k] = { at: [s * 0.86, 0.1, NOZZLE_Z], axis: [0, 0, 1] }
-  HINGES[PART.GEAR_R + k] = { at: [s * 2.4, -0.3, 3.4], axis: [0, 0, s] }
+export function hingesOf(id) {
+  const S = shapeOf(id)
+  const HINGES = Array.from({ length: PARTS }, () => ({ at: [0, 0, 0], axis: [1, 0, 0] }))
+  for (const s of [1, -1]) {
+    const k = s > 0 ? 0 : 1
+    HINGES[PART.AILERON_R + k] = hingeOn(wing(s, S), 0.4, 0.94, HINGE, s)
+    HINGES[PART.FLAP_R + k] = hingeOn(wing(s, S), 0.1, 0.4, HINGE, s)
+    HINGES[PART.STAB_R + k] = { at: [s * 1.5, -0.1, 7.4], axis: [1, 0, 0] }
+    HINGES[PART.RUDDER_R + k] = hingeOn(fin(s, S), 0.12, 0.86, 0.7, 1)
+    HINGES[PART.NOZZLE_R + k] = { at: [s * 0.86, 0.1, NOZZLE_Z], axis: [0, 0, 1] }
+    HINGES[PART.GEAR_R + k] = { at: [s * 2.4, -0.3, 3.4], axis: [0, 0, s] }
+  }
+  HINGES[PART.BRAKE] = { at: [0, 2.06, 1.5], axis: [1, 0, 0] }
+  HINGES[PART.GEAR_N] = { at: [0, -0.3, -5.6], axis: [1, 0, 0] }
+  return HINGES
 }
-HINGES[PART.BRAKE] = { at: [0, 2.06, 1.5], axis: [1, 0, 0] }
-HINGES[PART.GEAR_N] = { at: [0, -0.3, -5.6], axis: [1, 0, 0] }
 
 // The canopy glass is half of this ellipsoid.
 export const CANOPY = { at: [0, 1.45, -3.1], size: [1.62, 3, 2.9] }
 
 // level: 2 near, 1 middle, 0 far.
-export function buildJet(level) {
+export function buildJet(level, id = 'sparrow') {
+  const S = shapeOf(id)
   const b = new Shape()
   const fine = level === 2
   const pick = (far, mid, near) => [far, mid, near][level]
@@ -208,7 +219,7 @@ export function buildJet(level) {
   const n = pick(5, 11, 26)
   const zs = Array.from({ length: n + 1 }, (_, i) => lerp(-10.6, 7.5, (i / n) ** 1.05))
   const nose = zs.reduce((a, z) => (Math.abs(z + 7.6) < Math.abs(a + 7.6) ? z : a))
-  b.loft(zs.map((z) => { const [, w, h, y, e] = hullAt(z); return round(0, y, z, w, h, e, sides) }), (i, k) => {
+  b.loft(zs.map((z) => { const [, w, h, y, e] = hullAt(z, S); return round(0, y, z < -7 ? z - S.nose * ((-7 - z) / 3.6) : z, w, h, e, sides) }), (i, k) => {
     const a = ((k + 1) / sides) % 1 // 0 right, .25 top, .75 belly
     if (zs[i] <= nose + 0.01) return M.accent
     return a > 0.58 && a < 0.92 ? M.belly : M.main
@@ -233,7 +244,7 @@ export function buildJet(level) {
     b.part = 0
 
     // Main wing with an accent stripe, flap and aileron cut out of its trailing edge.
-    const w = wing(s)
+    const w = wing(s, S)
     const stripe = (spans) => (i) => { const t = (spans[i - 1] + spans[i]) / 2; return t > 0.62 && t < 0.81 ? M.accent : M.main }
     if (!level) b.loft(spread(w, [0, 0.62, 0.81, 1], 0, 1, false), stripe([0, 0.62, 0.81, 1]))
     else {
@@ -251,7 +262,7 @@ export function buildJet(level) {
     }
 
     // Twin fins leaning out, with rudders and an accent cap.
-    const f = fin(s)
+    const f = fin(s, S)
     const cap = (spans) => (i) => (spans[i - 1] > 0.7 ? M.accent : M.main)
     if (!level) b.loft(spread(f, [0, 0.72, 1], 0, 1, false), cap([0, 0.72, 1]))
     else {
@@ -264,8 +275,13 @@ export function buildJet(level) {
     }
     // Tailplanes turn as a whole.
     b.part = PART.STAB_R + L
-    b.loft(spread(stab(s), [0, 0.7, 1], 0, 1, fine), (i) => (i === 2 ? M.main : M.accent))
+    b.loft(spread(stab(s, S), [0, 0.7, 1], 0, 1, fine), (i) => (i === 2 ? M.main : M.accent))
     b.part = 0
+    // What only some jets have.
+    if (S.canard) b.loft(spread((t) => ({ x: s * lerp(1, 3.7, t), y: 0.55, le: lerp(-7.2, -5.5, t), te: lerp(-5.1, -4.8, t), th: lerp(0.14, 0.05, t), n: [0, 1] }), [0, 0.7, 1], 0, 1, fine), (i) => (i === 2 ? M.accent : M.main))
+    if (S.pods) b.tube([[s * 6.1, -0.2, -1.6], [s * 6.1, -0.2, -0.9], [s * 6.1, -0.2, 3.6], [s * 6.1, -0.2, 4.6]], [0.25, 0.62, 0.62, 0.3], M.accent, pick(6, 8, 14))
+    if (S.racks) for (const x of [2.9, 5.6, 7]) b.tube([[s * x, -0.95, -0.9], [s * x, -0.95, -0.1], [s * x, -0.95, 3.4]], [0.04, 0.24, 0.24], M.red, pick(4, 6, 8))
+    if (S.spikes) b.tube([[s * 1.5, 0.5, 5.2], [s * 1.9, 0.75, 8], [s * 2.1, 0.8, 11]], [0.4, 0.3, 0.03], M.accent, pick(4, 6, 10))
     if (!level) continue
 
     // Air intakes: a duct with a sharp lip and a dark throat.
@@ -277,8 +293,9 @@ export function buildJet(level) {
 
     // Wingtip rails with navigation lights, and a missile on a pylon under each wing.
     const r = pick(4, 5, 8)
-    b.tube([[s * 8.26, -0.22, 1.7], [s * 8.26, -0.22, 2.2], [s * 8.26, -0.22, 5.5], [s * 8.26, -0.22, 5.9]], [0.03, 0.15, 0.15, 0.06], M.metal, r)
-    b.tube([[s * 8.42, -0.22, 2.7], [s * 8.46, -0.22, 3], [s * 8.42, -0.22, 3.3]], [0.03, 0.1, 0.03], s > 0 ? M.right : M.left, 5)
+    const tip = s * (S.span + 0.06)
+    b.tube([[tip, -0.22, 1.7 + S.sweep], [tip, -0.22, 2.2 + S.sweep], [tip, -0.22, 5.5 + S.sweep], [tip, -0.22, 5.9 + S.sweep]], [0.03, 0.15, 0.15, 0.06], M.metal, r)
+    b.tube([[tip + s * 0.16, -0.22, 2.7 + S.sweep], [tip + s * 0.2, -0.22, 3 + S.sweep], [tip + s * 0.16, -0.22, 3.3 + S.sweep]], [0.03, 0.1, 0.03], s > 0 ? M.right : M.left, 5)
     b.box([s * 4.2, -0.45, 2.3], [0.13, 0.5, 1.7], M.metal)
     b.tube([[s * 4.2, -0.85, -0.9], [s * 4.2, -0.85, -0.6], [s * 4.2, -0.85, -0.1]], [0.03, 0.13, 0.22], M.red, r)
     b.tube([[s * 4.2, -0.85, -0.1], [s * 4.2, -0.85, 3.9]], 0.22, M.white, r)
@@ -311,6 +328,10 @@ export function buildJet(level) {
       b.box([0, 2.12, -4.72], [0.6, 0.35, 0.05], M.visor)
     }
   }
+  if (S.dish) {
+    b.tube([[0, 1.6, 3.4], [0, 3.5, 3.4]], 0.32, M.metal, pick(5, 6, 10))
+    b.tube([[0, 3.4, 3.4], [0, 3.55, 3.4], [0, 3.95, 3.4], [0, 4.1, 3.4]], [2.1, 2.5, 2.5, 2.1], M.accent, pick(8, 14, 26))
+  }
   // Spine behind the cockpit, with the air brake on top.
   if (level) {
     b.loft([[-0.9, 0.8, 1.0, 1.15], [0.6, 0.78, 0.92, 1.18], [2.6, 0.7, 0.8, 1.2], [5, 0.42, 0.5, 1.05], [6.9, 0.12, 0.18, 0.95]].map(([z, w, h, y]) => round(0, y, z, w, h, 2.4, pick(0, 8, 16))), M.main)
@@ -320,7 +341,7 @@ export function buildJet(level) {
     b.part = 0
     b.box([0, -1.3, -2.2], [0.42, 0.36, 3], M.dark) // gun
     b.tube([[0, -1.36, -3.6], [0, -1.36, -4.7]], 0.1, M.metal, fine ? 8 : 5)
-    b.tube([[0, -0.12, -10.5], [0, -0.12, -12.2]], [0.07, 0.025], M.metal, fine ? 6 : 4)
+    b.tube([[0, -0.12, -10.5 - S.nose], [0, -0.12, -12.2 - S.nose]], [0.07, 0.025], M.metal, fine ? 6 : 4)
   }
   if (fine) {
     b.box([0, 2.25, 0.2], [0.05, 0.5, 0.5], M.dark) // aerials

@@ -78,7 +78,7 @@ void main() {
 
 export function createClouds(scene, map, renderer, sun) {
   const common = {
-    noise: { value: cloudNoise(32) }, sun: { value: sun }, sunColor: { value: new Color(SKY.sunColor) }, skyColor: { value: new Color('#bcd6f5') },
+    noise: { value: cloudNoise(32) }, sun: { value: sun }, sunColor: { value: new Color(SKY.sunColor) }, skyColor: { value: new Color('#bcd6f5').lerp(new Color(SKY.hemiSky), 0.35).multiplyScalar(Math.min(1, 0.25 + SKY.sunIntensity * 0.3)) },
     holes: { value: Array.from({ length: HOLES }, () => new Vector4()) }, time: { value: 0 },
   }
   const quad = new FullScreenQuad()
@@ -274,6 +274,12 @@ export function createClouds(scene, map, renderer, sun) {
       return volumetric
     },
     picture: layer.material.uniforms.cloud, // of this frame; its alpha is what the clouds cover
+    dispose() {
+      album.dispose()
+      common.noise.value.dispose()
+      marcher.dispose()
+      for (const t of targets ?? []) t.dispose()
+    },
     restore() {
       takePictures()
       marcher.uniforms.trust.value = 0

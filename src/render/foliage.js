@@ -212,9 +212,10 @@ function createGrass(map, light, most) {
 }
 
 // rich: stronger devices. light: terrain.js bakeLight().
-export function createFoliage(scene, map, renderer, sun, light, rich) {
+// mood: which kinds grow here, and whether there is grass (moods.js).
+export function createFoliage(scene, map, renderer, sun, light, rich, mood) {
   const shapes = KINDS.map((k, i) => k.build(31 + i))
-  const plants = KINDS.map((k, i) => scatter(map, k, 99 + i * 7, light))
+  const plants = KINDS.map((k, i) => (mood.plants.includes(k.name) ? scatter(map, k, 99 + i * 7, light) : new Float32Array(0)))
   const album = createAlbum()
   takePictures(renderer, album, shapes, sun)
   const pictures = createPictures(album.texture, plants)
@@ -273,6 +274,7 @@ export function createFoliage(scene, map, renderer, sun, light, rich) {
 
   let gust = 0
   return {
+    dispose: () => album.dispose(),
     restore: () => takePictures(renderer, album, shapes, sun),
     // A jet close to the ground bends what is around it. Called for every jet, every frame.
     gust(x, y, z, speed) {
@@ -286,7 +288,7 @@ export function createFoliage(scene, map, renderer, sun, light, rich) {
       gust = 0
       wind.time.value = time % 1000
       if (at.distanceToSquared(camera.position) > 225) choose(camera, 340 * detail)
-      grass.update(camera)
+      if (mood.blades) grass.update(camera)
     },
   }
 }

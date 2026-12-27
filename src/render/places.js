@@ -5,6 +5,7 @@ import {
   PlaneGeometry, ShaderMaterial, UniformsLib, UniformsUtils,
 } from 'three'
 import { mulberry32 } from '../shared/math.js'
+import { createCity } from './city.js'
 import { shipAt } from '../shared/ships.js'
 import { Builder } from './builder.js'
 import { createDetailMap } from './detailMap.js'
@@ -199,7 +200,8 @@ export function createPlaces(scene, map, foamMap) {
   const b = new Builder()
   villages(b, map)
   ruins(b, map)
-  for (const p of map.places) DRAW[p.kind](placed(b, p.x, p.y0, p.z, p.yaw))
+  createCity(scene, map)
+  for (const p of map.places) if (DRAW[p.kind]) DRAW[p.kind](placed(b, p.x, p.y0, p.z, p.yaw))
   const still = new Mesh(b.build(), material)
   still.matrixAutoUpdate = false
   scene.add(still)

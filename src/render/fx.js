@@ -158,6 +158,31 @@ export class Fx {
     }
     for (let i = this.many(8); i > 0; i--) this.bits.add(KIND.SMOKE, x + rnd(6), y + rnd(6), z + rnd(6), rnd(20), rnd(20), rnd(20), 0.9, 4, 11, SMOKE_WHITE, SMOKE_WHITE, 0, 2.4)
   }
+  // What a takedown looks like with a cosmetic from the hangar.
+  celebrate(id, x, y, z) {
+    const colors = [[1, 0.25, 0.3], [1, 0.8, 0.15], [0.25, 0.75, 1], [0.45, 1, 0.45], [0.85, 0.45, 1]]
+    if (id === 'b-confetti') for (const c of colors.slice(0, 3)) this.confetti(x + rnd(5), y + rnd(5), z + rnd(5), c)
+    else if (id === 'b-fireworks') {
+      for (let b = 0; b < 4; b++) {
+        const c = colors[(Math.random() * 5) | 0].map((k) => k * 2.4), late = b * 0.22
+        const bx = x + rnd(b ? 45 : 0), by = y + 14 + rnd(b ? 26 : 0), bz = z + rnd(b ? 45 : 0)
+        for (let i = this.many(46); i > 0; i--) {
+          const a = Math.random() * 6.283, h = rnd(1), r = Math.sqrt(1 - h * h) * 62
+          this.bits.add(KIND.GLOW, bx, by, bz, Math.cos(a) * r, h * 62, Math.sin(a) * r, 1.1 + Math.random() * 0.4, 3.4, 0.6, c, c, 12, 1.5, late)
+        }
+      }
+    } else if (id === 'b-lightning') {
+      const c = [1.1, 1.7, 3.2]
+      for (let bolt = 0; bolt < 3; bolt++) {
+        let px = x + rnd(6), pz = z + rnd(6)
+        for (let i = 0; i < 26; i++) {
+          this.bits.add(KIND.GLOW, px, y + i * 6 - 40, pz, 0, 0, 0, 0.16, 7, 3, c, c, 0, 0, bolt * 0.13)
+          px += rnd(5)
+          pz += rnd(5)
+        }
+      }
+    }
+  }
   // Drifting cargo breaks up.
   crates(x, y, z) {
     this.explosion(x, y, z, 0.5, 0, true)

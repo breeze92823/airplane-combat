@@ -8,6 +8,7 @@ import { clamp, wrapAngle } from '../shared/math.js'
 import { Builder } from './builder.js'
 import { createJetMaterial } from './jetMaterial.js'
 import { createVapor } from './vapor.js'
+import { shapeOf } from './jetShapes.js'
 import { buildGear, buildJet, CANOPY, paintColors, painted, PART } from './jetModel.js'
 
 const WHITE = '#f7f9ff'
@@ -16,12 +17,12 @@ const calm = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-mot
 
 // Built once per level of detail; the paints share all buffers but the colours.
 const shapes = []
-const shape = (level) => (shapes[level] ||= buildJet(level))
+const shape = (level, id) => ((shapes[level] ||= {})[id] ||= buildJet(level, id))
 const cache = new Map()
-function geometry(paint, level, withPilot = true) {
-  const key = `${paint % PAINTS.length}/${level}/${withPilot}`
+function geometry(paint, level, id, withPilot = true) {
+  const key = `${paint % PAINTS.length}/${level}/${id}/${withPilot}`
   let g = cache.get(key)
-  if (!g) cache.set(key, (g = painted(shape(level), paintColors(PAINTS[paint % PAINTS.length]), withPilot)))
+  if (!g) cache.set(key, (g = painted(shape(level, id), paintColors(PAINTS[paint % PAINTS.length]), withPilot)))
   return g
 }
 const gearShape = buildGear()
@@ -80,14 +81,17 @@ const seen = new Vector3()
 
 export class JetView {
   // own: this is the player's jet; its real avatar sits in the cockpit (setAvatar).
-  constructor(paint, own) {
+  constructor(paint, own, id = 'sparrow') {
     this.root = new Group()
     this.root.rotation.order = 'YXZ'
     this.own = own
-    this.material = createJetMaterial()
-    this.near = new Mesh(geometry(paint, 2, !own), this.material)
-    this.middle = new Mesh(geometry(paint, 1), this.material)
-    this.far = new Mesh(geometry(paint, 0), bodyMaterial)
+    this.look = `${id}/${paint}` // changes: the owner builds a new view
+    this.material = createJetMaterial(id)
+    this.span = shapeOf(id).span
+    this.sweep = shapeOf(id).sweep
+    this.near = new Mesh(geometry(paint, 2, id, !own), this.material)
+    this.middle = new Mesh(geometry(paint, 1, id), this.material)
+    this.far = new Mesh(geometry(paint, 0, id), bodyMaterial)
     this.near.castShadow = this.near.receiveShadow = this.middle.receiveShadow = true
     this.canopy = new Mesh(canopyGeometry, canopyMaterial)
     this.canopy.position.set(...CANOPY.at)

@@ -7,13 +7,17 @@ import { Client } from '@colyseus/sdk'
 import * as bloxity from '../bloxity.js'
 import { bloxityEnv } from '../env.js'
 
-const EVENTS = ['spawn', 'hit', 'hurt', 'bonus', 'cash', 'down', 'flare', 'boom', 'pop']
+const EVENTS = ['spawn', 'hit', 'hurt', 'bonus', 'cash', 'down', 'flare', 'boom', 'pop', 'results', 'earned', 'round', 'profile', 'shop', 'mission', 'revive', 'part', 'knobs']
 const GIVE_UP_MS = 60_000
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 export function createNet(on, joinOptions) {
   let room = null
   let closed = false
+  let token // the Bloxity token, null = nobody, undefined = not known yet
+  const sendToken = () => {
+    if (token !== undefined && room?.connection?.isOpen) room.send('auth', { token })
+  }
 
   async function endpoint() {
     const env = bloxityEnv()
@@ -26,6 +30,7 @@ export function createNet(on, joinOptions) {
   async function connect() {
     const start = performance.now()
     on.status('Finding a sky…')
+    if (await joinLinked()) return
     for (let delay = 500; !closed; delay = Math.min(delay * 1.7, 5000)) {
       try {
         const e = await endpoint()
@@ -43,6 +48,24 @@ export function createNet(on, joinOptions) {
     }
   }
 
+  // The room of an invite or of "Open Rooms", once. Gone or full: any other will do.
+  let link = bloxity.launchRoomId()
+  async function joinLinked() {
+    const id = link
+    link = ''
+    if (!id || !bloxity.canResolveServer()) return false
+    try {
+      const at = await bloxity.locateRoom(id)
+      if (!at) return false
+      room = await new Client(at.endpoint).joinById(at.roomId, joinOptions())
+      listen(room, at.relayRoomId)
+      return true
+    } catch (err) {
+      console.warn('[net] could not join the linked room:', err?.message ?? err)
+      return false
+    }
+  }
+
   function listen(r, relay) {
     simulateLag(r)
     r.onStateChange((state) => on.patch(state))
@@ -51,6 +74,7 @@ export function createNet(on, joinOptions) {
     r.onDrop(() => on.status('Reconnecting…'))
     r.onReconnect(() => {
       simulateLag(r)
+      sendToken() // it may have changed meanwhile
       on.status('')
     })
     r.onError((code, message) => console.warn('[net] room error', code, message))
@@ -61,6 +85,7 @@ export function createNet(on, joinOptions) {
       connect() // the seat is gone: find another
     })
     bloxity.updateRoom(relay ? `${relay}~${r.roomId}` : '')
+    sendToken()
     on.status('')
   }
 
@@ -74,6 +99,15 @@ export function createNet(on, joinOptions) {
     },
     send(input) {
       if (room?.connection?.isOpen) room.send('input', input)
+    },
+    // respawn, reset, hold
+    ask(type, data) {
+      if (room?.connection?.isOpen) room.send(type, data)
+    },
+    // Who is playing. Sent again to every new room; the server asks Bloxity whether it is true.
+    signIn(next) {
+      token = next
+      sendToken()
     },
     close() {
       closed = true

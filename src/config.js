@@ -1,4 +1,5 @@
 // Every client setting that is not a gameplay number (those are in shared/tuning.js).
+import { LOOKS } from './shared/looks.js'
 
 // --- Identity -------------------------------------------------------------
 export const GAME_SLUG = 'airplane-combat' // the slug on bloxity.io: SDK init, token and reward checks
@@ -41,10 +42,10 @@ export const PAINTS = [
   ['#ffb720', '#3b3f55'],
   ['#35c46a', '#ffffff'],
   ['#a35bff', '#ffd23f'],
-  ['#ff7bbf', '#ffffff'],
-  ['#17c3c9', '#ff6b3d'],
-  ['#5a6478', '#ffb720'],
+  // Then the ones from the hangar, in the order of shared/looks.js.
+  ...LOOKS.filter((l) => l.kind === 'paint').map((l) => l.colors),
 ]
+export const PAINT_IDS = LOOKS.filter((l) => l.kind === 'paint').map((l) => l.id)
 
 // The chase camera (flightCamera.js).
 export const CHASE = {

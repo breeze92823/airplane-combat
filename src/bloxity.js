@@ -25,6 +25,7 @@ const proportionListeners = new Set()
 const authListeners = new Set()
 const settingListeners = new Set()
 const respawnListeners = new Set()
+const emoteListeners = new Set()
 const unsubscribers = []
 
 function emit(listeners, ...args) {
@@ -98,6 +99,15 @@ function onUser() {
   emit(authListeners, authState)
 }
 
+// The raw Bloxity token for our server to check, null for nobody. Never decide anything from it here.
+export async function getToken() {
+  try {
+    return (await sdk()?.auth.getToken?.()) || null
+  } catch {
+    return null
+  }
+}
+
 // Name for the HUD badge.
 export function displayName() {
   const u = authState.user
@@ -139,6 +149,13 @@ export function init() {
   try {
     SDK.init({ gameSlug: GAME_SLUG })
     SDK.game.loadingStep(`Loading ${GAME_TITLE}`)
+    listenForBreaks(SDK)
+    declareFeatures(SDK)
+    try {
+      SDK.ads?.declareScreens?.({ lobby: {}, results: {}, panel: {}, gameplay: {} }) // no banners while flying
+    } catch (err) {
+      console.warn('[bloxity] declareScreens failed', err)
+    }
 
     for (const key of Object.keys(SETTINGS)) {
       const off = SDK.settings.listen(key, (raw) => {
@@ -170,8 +187,10 @@ export function init() {
     }
 
     unsubscribers.push(
-      SDK.player.onEvent((event) => {
+      SDK.player.onEvent((event, data) => {
         if (event === 'respawn_request') emit(respawnListeners)
+        else if (event === 'play_emote') findEmote(data).then((clip) => clip && emit(emoteListeners, clip))
+        else if (event === 'stop_emote') emit(emoteListeners, null)
       }),
     )
 
@@ -210,7 +229,7 @@ export function notifyFirstFrame() {
   if (!SDK) return
   try {
     SDK.game.loadingEnd()
-    SDK.game.gameplayStart()
+    if (screen === 'gameplay') SDK.game.gameplayStart()
   } catch {
     // Non-fatal.
   }
@@ -228,6 +247,182 @@ export function teardown() {
     sdk()?.game.gameplayEnd()
   } catch {
     // Non-fatal.
+  }
+}
+
+// --- Ads, screens and the death screen ------------------------------------------
+// Bloxity runs every ad. During a break the game is muted and its player takes their hands off.
+const breakListeners = new Set()
+export const adBreak = { on: false }
+function listenForBreaks(SDK) {
+  const set = (on) => {
+    if (adBreak.on === on) return
+    adBreak.on = on
+    emit(breakListeners, on)
+  }
+  try {
+    SDK.ads?.onBreakStart?.(() => set(true))
+    SDK.ads?.onBreakEnd?.(() => set(false))
+  } catch (err) {
+    console.warn('[bloxity] ad breaks unavailable', err)
+  }
+}
+export function onAdBreak(fn) {
+  breakListeners.add(fn)
+  return () => breakListeners.delete(fn)
+}
+
+// Which screen the player looks at: 'lobby' (at the base), 'gameplay' (flying) or 'results'.
+let screen = ''
+export function setScreen(next) {
+  if (screen === next) return
+  const was = screen
+  screen = next
+  const SDK = sdk()
+  try {
+    SDK?.ads?.screen?.(next)
+  } catch {
+    // Only banners.
+  }
+  if (!announcedFirstFrame) return
+  try {
+    if (next === 'gameplay') SDK?.game.gameplayStart()
+    else if (was === 'gameplay') SDK?.game.gameplayEnd()
+  } catch {
+    // Non-fatal.
+  }
+}
+
+// The player died. { left, respawn(), hide() }: left = s the Respawn button has to wait, respawn() is
+// true when the player may come back. Without Bloxity there is no wait.
+export function openDeathScreen() {
+  const mine = { left: 0, respawn: () => true, hide() {} }
+  try {
+    const api = sdk()?.deathScreen
+    const death = api?.show?.()
+    if (!death) return mine
+    death.onCountdown?.((n) => (mine.left = n))
+    mine.respawn = () => {
+      try {
+        return death.respawn() !== false
+      } catch {
+        return true
+      }
+    }
+    mine.show = true
+    mine.hide = () => {
+      try {
+        api.hide()
+      } catch {
+        // Ignore.
+      }
+    }
+  } catch (err) {
+    console.warn('[bloxity] death screen failed', err)
+  }
+  return mine
+}
+
+// Other people in the room, for the portal's "your friend is here" messages. Never bots.
+export function reportPlayer(name, wasHere) {
+  try {
+    const game = sdk()?.game
+    if (wasHere) game?.playerInRoom?.(name)
+    else game?.playerJoined?.(name)
+  } catch {
+    // Ignore.
+  }
+}
+
+// --- Leaderboards, emotes, walks, chat ------------------------------------------------
+// The same boards as the server's platform.ts, which sends the scores. This shows the trophy button.
+const BOARDS = [
+  { id: 'round-score', label: 'Best Round', order: 'desc', mode: 'best', format: 'number', reset: 'weekly' },
+  { id: 'takedowns', label: 'Takedowns', order: 'desc', mode: 'sum', format: 'number', reset: 'weekly' },
+  { id: 'streak', label: 'Best Streak', order: 'desc', mode: 'best', format: 'number', reset: 'none' },
+  { id: 'boss-damage', label: 'Boss Damage', order: 'desc', mode: 'sum', format: 'number', reset: 'weekly' },
+]
+function declareFeatures(SDK) {
+  for (const job of [
+    () => SDK.leaderboard?.define?.(BOARDS),
+    () => SDK.game.registerFeature?.('emotes'),
+    () => SDK.game.registerFeature?.('walks'),
+  ]) {
+    try {
+      job()
+    } catch (err) {
+      console.warn('[bloxity] a feature is unavailable', err)
+    }
+  }
+}
+// The emote list, loaded when the first one is played.
+let emotes = null
+async function findEmote(id) {
+  try {
+    emotes ||= fetch(`${bloxityEnv().apiUrl}/v1/avatar/emotes`).then((r) => (r.ok ? r.json() : null))
+    const all = await emotes
+    const list = Array.isArray(all) ? all : all?.emotes
+    if (!list) emotes = null // try again next time
+    return list?.find((e) => e.id === id)?.clip ?? null
+  } catch {
+    emotes = null
+    return null
+  }
+}
+// fn(clip), or fn(null) to stop.
+export function onEmote(fn) {
+  emoteListeners.add(fn)
+  return () => emoteListeners.delete(fn)
+}
+// The walk the player wears, null = the game's own.
+export async function getWalk() {
+  try {
+    return (await sdk()?.avatar?.getWalk?.())?.clip ?? null
+  } catch {
+    return null
+  }
+}
+// fn({ userId, ... }) for each chat message in the room.
+export function onChat(fn) {
+  try {
+    sdk()?.chat?.onMessage?.((m) => {
+      try {
+        fn(m)
+      } catch (err) {
+        console.warn('[bloxity] chat listener threw', err)
+      }
+    })
+  } catch {
+    // No chat.
+  }
+}
+// THREE: the few classes the SDK builds it from. size: m; height: m above root.
+export function attachBubble(THREE, root, message, size, height) {
+  try {
+    const { chat } = sdk()
+    chat.attachBubble(THREE, root, chat.bubbleText(message), { scale: size, height })
+  } catch {
+    // No bubble.
+  }
+}
+
+// --- Videos ------------------------------------------------------------------------------
+export function canWatch() {
+  try {
+    return !!sdk()?.ads?.isAvailable?.()
+  } catch {
+    return false
+  }
+}
+// kind: 'revive', 'item' or 'cash'. { token } when it was watched to the end, else { wait: s } or {}.
+export async function watchVideo(kind, id) {
+  try {
+    const SDK = sdk()
+    const r = kind === 'revive' ? await SDK.videoRewards.watchRevive() : kind === 'item' ? await SDK.videoRewards.watchItem(id) : await SDK.ads.showRewarded('double-round-cash')
+    if (r?.status === 'completed' && r.rewardToken) return { token: r.rewardToken }
+    return { wait: r?.reason === 'cooldown' ? Math.ceil((r.retryAfterMs || 0) / 1000) : 0 }
+  } catch {
+    return {}
   }
 }
 

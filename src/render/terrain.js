@@ -36,8 +36,10 @@ const BUMP = `#include <normal_fragment_maps>
 if (vFogDepth < 420.0) normal = relief(normal, bump.x, bump.y * (1.0 - smoothstep(180.0, 420.0, vFogDepth)));
 #endif`
 
-function landMaterial(ground, rich) {
+// g: the colours of the ground (moods.js).
+function landMaterial(ground, rich, g, id) {
   const m = new MeshLambertMaterial()
+  m.customProgramCacheKey = () => `land ${id}`
   m.defines = { LIT: '', ...(rich && { RICH: '' }) }
   m.onBeforeCompile = (shader) => {
     shader.uniforms.ground = ground
@@ -55,28 +57,28 @@ function landMaterial(ground, rich) {
 
         // How much of each surface.
         float steep = 1.0 - n0.y;
-        float rock = smoothstep(0.23, 0.36, steep + spots * 0.14 + (wall.b - 0.5) * 0.10);
+        float rock = smoothstep(${(0.23 + (g.hold ?? 0)).toFixed(2)}, ${(0.36 + (g.hold ?? 0) * 1.2).toFixed(2)}, steep + spots * 0.14 + (wall.b - 0.5) * 0.10);
         float sand = 1.0 - smoothstep(4.5, 8.5, vAt.y + spots * 6.0);
         float ash = smoothstep(0.3, 0.7, vLight.z + spots * 0.7);
         rock *= 1.0 - sand * 0.7;
 
         // Grass: fresh and dry patches, darker up high.
-        vec3 grass = mix(${rgb('#7ed957')}, ${rgb('#4fb544')}, clamp(0.5 + patchy * 2.6 + spots, 0.0, 1.0));
-        grass = mix(grass, ${rgb('#c3d65c')}, smoothstep(0.10, 0.34, spots - patchy * 0.6) * 0.55);
-        grass = mix(grass, ${rgb('#3b8f4a')}, smoothstep(70.0, 190.0, vAt.y));
+        vec3 grass = mix(${rgb(g.grass[0])}, ${rgb(g.grass[1])}, clamp(0.5 + patchy * 2.6 + spots, 0.0, 1.0));
+        grass = mix(grass, ${rgb(g.grass[2])}, smoothstep(0.10, 0.34, spots - patchy * 0.6) * 0.55);
+        grass = mix(grass, ${rgb(g.grass[3])}, smoothstep(70.0, 190.0, vAt.y));
         grass *= 1.0 + (near.g - 0.5) * 0.75 * close;
         // Rock: layers of different stone, a little warped.
         float bed = vAt.y * 0.046 + wide.a * 1.3 + mid.a * 0.16;
         float band = abs(fract(bed) - 0.5) * 2.0, thin = abs(fract(bed * 3.3 + wall.a * 0.12) - 0.5) * 2.0;
-        vec3 stone = mix(${rgb('#e5a576')}, ${rgb('#c98058')}, smoothstep(0.2, 0.8, band));
-        stone = mix(stone, ${rgb('#f0cda2')}, smoothstep(0.6, 0.95, thin) * 0.32);
-        stone = mix(stone, ${rgb('#b9a394')}, clamp(0.25 + patchy * 1.6, 0.0, 0.5));
+        vec3 stone = mix(${rgb(g.stone[0])}, ${rgb(g.stone[1])}, smoothstep(0.2, 0.8, band));
+        stone = mix(stone, ${rgb(g.stone[2])}, smoothstep(0.6, 0.95, thin) * 0.32);
+        stone = mix(stone, ${rgb(g.stone[3])}, clamp(0.25 + patchy * 1.6, 0.0, 0.5));
         stone *= 1.0 + (wall.b - 0.5) * (0.42 + 0.3 * close);
         // The volcano: ash on the slopes, dark basalt in the gullies, burnt red near the rim.
         vec3 cinder = mix(${rgb('#7d6670')}, ${rgb('#4c3c4a')}, clamp(0.5 + spots * 2.0 + (wall.b - 0.5) * 1.4, 0.0, 1.0));
         cinder = mix(cinder, ${rgb('#8a4a3c')}, smoothstep(330.0, 470.0, vAt.y + patchy * 160.0) * 0.6);
         cinder *= 1.0 + (wall.b - 0.5) * 0.6;
-        vec3 beach = mix(${rgb('#ffe3a6')}, ${rgb('#e9bd78')}, smoothstep(3.0, -1.5, vAt.y)) * (1.0 + (near.r - 0.5) * 0.3 * close);
+        vec3 beach = mix(${rgb(g.beach[0])}, ${rgb(g.beach[1])}, smoothstep(3.0, -1.5, vAt.y)) * (1.0 + (near.r - 0.5) * 0.3 * close);
 
         vec3 land = mix(grass, beach, sand);
         land = mix(land, stone, rock);
@@ -114,10 +116,10 @@ export function rockMaterial(ground, rich) {
 }
 
 // rich: whether this device gets the relief. sun: direction towards it.
-export function createTerrain(scene, map, sun, rich) {
+export function createTerrain(scene, map, sun, rich, colors) {
   const ground = { value: createGroundMap(rich ? TERRAIN.texture : TERRAIN.texture / 2) }
   const light = bakeLight(map.grid, sun, map.islands.find((i) => i.kind === 'volcano'))
-  const material = landMaterial(ground, rich)
+  const material = landMaterial(ground, rich, colors, map.id)
   const chunks = buildChunks(map.grid, light)
   // All chunks in one draw call, each still skipped on its own when it is out of sight.
   let points = 0
@@ -139,6 +141,7 @@ export function createTerrain(scene, map, sun, rich) {
   }
   scene.add(mesh)
   return {
+    dispose: () => ground.value.dispose(),
     rock: rockMaterial(ground, rich),
     light,
     // k: 1 = the distances of config.js, less on lighter presets.

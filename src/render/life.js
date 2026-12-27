@@ -1,6 +1,6 @@
 // What moves and reacts in the world: balloons, tanks and cargo to shoot, flocks of birds, the crew and
 // hangar door of every base. Only the targets matter to the server; the rest is for show.
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, Object3D } from 'three'
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, Object3D } from 'three'
 import { baseToWorld, BASE_PARTS } from '../shared/map.js'
 import { clamp, mulberry32, wrapAngle } from '../shared/math.js'
 import { targetAt } from '../shared/targets.js'
@@ -235,10 +235,19 @@ function createCrew(scene, map) {
   }
 }
 
-export function createLife(scene, map, fx, play) {
+export function createLife(world, map, fx, play) {
+  const scene = new Group()
+  world.add(scene)
   const targets = createTargets(scene, map, fx, play), birds = createBirds(scene, map), crew = createCrew(scene, map)
   return {
     targets,
+    dispose() {
+      world.remove(scene)
+      scene.traverse((o) => {
+        o.geometry?.dispose()
+        if (o.isInstancedMesh) o.dispose()
+      })
+    },
     update(dt, time, clock, camera, jets, busy) {
       targets.update(dt, time, clock)
       birds.update(dt, time, jets, play)

@@ -12,6 +12,12 @@ export const inputState = {
   fire: false,
   scoreboard: false,
   parked: false, // on the runway: Space and the left button launch (set by game.js)
+  menu: false, // a panel is open: the keys are not ours (set by game.js)
+  revive: false, // a video for it was asked for
+  double: false, // likewise, for the Cash of the round
+  hangar: false, // the hangar was asked for
+  dead: false, // Space asks for the next life (set by game.js)
+  respawn: false, // it was asked for
   foot: false, // walking: the same controls move the player instead (set by game.js)
   move: { x: 0, z: 0 }, // on foot: right, forward
   look: { x: 0, y: 0 }, // rad the view was turned since the last frame
@@ -47,6 +53,10 @@ export const press = {
   flare: () => (once.flare = true),
   launch: () => (once.launch = true),
   land: () => (once.land = true),
+  revive: () => (inputState.revive = true),
+  double: () => (inputState.double = true),
+  hangar: () => (inputState.hangar = true),
+  respawn: () => (inputState.respawn = true),
   action: () => (inputState.action = true),
   jump: () => (inputState.jump = true),
   roll: (dir) => (once.roll = dir),
@@ -171,12 +181,18 @@ export function install(canvasEl, { showMenu }) {
   canvas = canvasEl
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement) return
+    if (inputState.menu) {
+      if (e.code === 'Escape' || e.code === 'KeyH') inputState.hangar = true // close it
+      return
+    }
     if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault()
     if (e.repeat) return
     if (e.code === 'Escape') return showMenu() // while the mouse is locked, Esc only frees it
     held.add(e.code)
     inputState.touch = false
-    if (e.code === 'KeyG') press.action()
+    if (e.code === 'KeyH') press.hangar()
+    else if (e.code === 'KeyG') press.action()
+    else if (e.code === 'Space' && inputState.dead) press.respawn()
     else if (e.code === 'Space' && inputState.foot) press.jump()
     else if (e.code === 'Space' && inputState.parked) press.launch()
     else if (e.code === 'KeyE') press.missile()

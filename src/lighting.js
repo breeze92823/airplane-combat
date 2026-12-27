@@ -60,22 +60,39 @@ export function createLighting(scene, renderer) {
   const bake = new Scene()
   bake.add(new Mesh(sky.geometry, material))
   // Below the horizon the shiny things mirror the sea.
-  bake.add(new Mesh(
-    new SphereGeometry(RADIUS * 0.98, 24, 8, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48),
-    new MeshBasicMaterial({ color: new Color(SEA.deep).lerp(new Color('#8fa3ad'), 0.6).multiplyScalar(0.6), side: BackSide, fog: false }),
-  ))
+  const below = new MeshBasicMaterial({ color: new Color(SEA.deep).lerp(new Color('#8fa3ad'), 0.6).multiplyScalar(0.6), side: BackSide, fog: false })
+  bake.add(new Mesh(new SphereGeometry(RADIUS * 0.98, 24, 8, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48), below))
+  let baked = null
   function mirror() {
     material.uniforms.top.value.lerp(pale, 0.55)
     const pmrem = new PMREMGenerator(renderer)
-    const texture = pmrem.fromScene(bake, 0, 1, RADIUS * 2).texture
+    baked?.dispose()
+    baked = pmrem.fromScene(bake, 0, 1, RADIUS * 2)
     pmrem.dispose()
     material.uniforms.top.value.set(SKY.zenith)
-    return texture
+    return baked.texture
   }
   scene.environment = mirror()
   scene.environmentIntensity = SKY.envIntensity
 
   return {
+    // SKY, SEA and FOG have changed (moods.js). Returns the new environment.
+    repaint() {
+      material.uniforms.top.value.set(SKY.zenith)
+      material.uniforms.bottom.value.set(SKY.horizon)
+      material.uniforms.sunColor.value.set(SKY.sunColor)
+      scene.fog.color.set(SKY.horizon)
+      scene.fog.near = FOG.near
+      scene.fog.far = FOG.far
+      hemi.color.set(SKY.hemiSky)
+      hemi.groundColor.set(SKY.hemiGround)
+      hemi.intensity = SKY.hemiIntensity
+      sun.color.set(SKY.sunColor)
+      sun.intensity = SKY.sunIntensity
+      pale.set(SKY.horizon).multiplyScalar(0.8)
+      below.color.copy(new Color(SEA.deep).lerp(new Color('#8fa3ad'), 0.6).multiplyScalar(0.6))
+      return (scene.environment = mirror())
+    },
     environment: scene.environment,
     // After the graphics chip was reset. Returns the new environment.
     restore: () => (scene.environment = mirror()),

@@ -1,0 +1,75 @@
+#hangar { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: max(56px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); background: rgba(8, 26, 60, 0.45); color: #12305e; font: 600 16px/1.3 'Fredoka', system-ui, sans-serif; }
+#hangar[hidden] { display: none; }
+#hangar *, #hangar { box-sizing: border-box; }
+#hangar button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+#hangar button:focus-visible { outline: 3px solid #ff7a1f; outline-offset: 2px; }
+.hangar-panel { display: flex; flex-direction: column; width: min(100%, 760px); height: min(100%, 640px); padding: 12px; border-radius: 22px; background: #f4f9ff; box-shadow: 0 8px 0 rgba(10, 35, 80, 0.35); }
+.hangar-panel header { display: flex; align-items: center; gap: 12px; }
+.hangar-level { display: flex; flex: 1; align-items: center; gap: 10px; white-space: nowrap; }
+.hangar-level .hangar-bar { flex: 1; max-width: 180px; height: 12px; }
+.hangar-cash { padding: 4px 14px; border-radius: 12px; background: #ffc428; color: #4a2f00; font-size: 19px; }
+.hangar-close { width: 44px; height: 44px; border-radius: 14px; background: #dfe9f7; font-size: 18px !important; }
+.hangar-panel nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin: 8px 0; }
+.hangar-panel nav button { position: relative; min-height: 44px; border-radius: 14px; background: #dfe9f7; padding: 0 2px; font-size: clamp(11.5px, 3.2vw, 17px) !important; }
+.hangar-panel nav .on { background: #1f8fe0; color: #fff !important; }
+.hangar-panel nav .dot::after, .hud-launch.dot::after { content: ''; position: absolute; top: 4px; right: 6px; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; background: #ff3b30; }
+.hangar-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 2px 4px 8px; }
+.hangar-body h2 { margin: 14px 0 6px; font-size: 18px; }
+.hangar-body h2:first-child { margin-top: 2px; }
+.hangar-body h3 { margin: 0; font-size: 17px; line-height: 1.2; }
+.hangar-body p { margin: 2px 0; font-size: 14px; font-weight: 500; }
+.hangar-lead { color: #4b638c; }
+.hangar-note { min-height: 1.4em; margin: 4px 0 0; color: #c2391f; text-align: center; }
+.hangar-note.good { color: #1f8a43; }
+.hangar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
+.hangar-grid.small { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+.hangar-grid article { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 3px solid transparent; border-radius: 16px; background: #fff; }
+.hangar-grid article.on { border-color: #35c46a; }
+.hangar-grid article p { flex: 1; }
+.hangar-grid h3 small { margin-left: 6px; color: #56709b; font-size: 13px; font-weight: 500; }
+.hangar-picture { aspect-ratio: 16 / 9; border-radius: 10px; background: linear-gradient(#8fd0ff, #d9f1ff); }
+.hangar-picture canvas { display: block; width: 100%; height: 100%; }
+.hangar-swatch { height: 38px; border-radius: 10px; background: #e4ecf8; font-size: 24px; line-height: 38px; text-align: center; }
+.hangar-grid dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; margin: 2px 0 4px; font-size: 12px; font-weight: 500; line-height: 1; }
+.hangar-grid dd { height: 8px; margin: 2px 0 0; border-radius: 4px; background: #dfe9f7; overflow: hidden; }
+.hangar-grid dd i { display: block; height: 100%; border-radius: 4px; background: #41b6ff; }
+.hangar-buy { min-height: 44px; padding: 6px 14px; border-radius: 13px; background: #2fb35c; color: #fff !important; }
+.hangar-buy.short { background: #6d7f9d; }
+.hangar-buy.locked { background: #dbe3f0; color: #56698a !important; cursor: default !important; font-size: 14px !important; }
+.hangar-buy.have { background: #1f7fcc; }
+.hangar-buy.on { background: #d5f3df; color: #17703a !important; }
+.hangar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; padding: 8px 10px; border-radius: 16px; background: #fff; }
+.hangar-row > div:first-child { flex: 1; min-width: 0; }
+.hangar-row .hangar-buy { min-width: 88px; }
+.hangar-pips { display: flex; gap: 3px; }
+.hangar-pips i { width: 9px; height: 20px; border-radius: 3px; background: #dfe9f7; }
+.hangar-pips .on { background: #ffb720; }
+.hangar-bar { position: relative; display: block; height: 18px; border-radius: 9px; background: #dfe9f7; overflow: hidden; }
+.hangar-bar i { display: block; height: 100%; border-radius: 9px; background: #7fd49b; }
+.hangar-bar span { position: absolute; inset: 0; font-size: 13px; line-height: 18px; text-align: center; }
+.mission.done { opacity: 0.6; }
+.hangar-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.hangar-days button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px; padding: 2px; border-radius: 12px; background: #e4ecf8; }
+.hangar-days small { font-size: 11px; }
+.hangar-days b { font-size: clamp(11px, 2.9vw, 15px); }
+.hangar-days .open { background: #ffc428; }
+.hangar-days .got { background: #d5f3df; color: #17703a !important; }
+@media (max-width: 560px) {
+  .hangar-row { flex-wrap: wrap; }
+  .hangar-row > div:first-child { flex-basis: 55%; }
+  .hangar-pips { order: 3; width: 100%; }
+  .hangar-pips i { flex: 1; height: 12px; }
+  .hangar-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-height: 500px) {
+  #hangar { padding-top: max(6px, env(safe-area-inset-top)); }
+  .hangar-panel { padding: 8px 12px; }
+  .hangar-panel nav { margin: 4px 0; }
+  .hangar-note { min-height: 0; }
+}
+.hangar-best { padding: 1px 6px; border-radius: 6px; background: #ffc428; color: #4a2f00; }
+.hangar-strip { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 8px; touch-action: pan-x pan-y; }
+.hangar-strip div { flex: 0 0 68px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 54px; padding: 3px; border-radius: 12px; background: #e4ecf8; font-size: 13px; line-height: 1.1; text-align: center; }
+.hangar-strip .big { background: #ffe39a; }
+.hangar-strip .next { outline: 3px solid #1f8fe0; outline-offset: -3px; }
+.hangar-strip .got { background: #d5f3df; color: #17703a; }
