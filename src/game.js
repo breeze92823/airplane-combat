@@ -25,7 +25,7 @@ import { JetView, missileGeometry, missileMaterial } from './render/jet.js'
 import { play, updateAudio } from './audio/audio.js'
 import { gunDirection, pickAssist } from './shared/combat.js'
 import { baseDistance } from './shared/map.js'
-import { isBoosting } from './shared/flight.js'
+import { isBoosting, seaUnder } from './shared/flight.js'
 import { clamp, forward, lerp } from './shared/math.js'
 import { AA, ARENA, ASSIST, BASE, BTN, GROUND, GUN, HEALTH, ROUND, STEP, WING } from './shared/tuning.js'
 
@@ -440,6 +440,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
         fx.spark(t.x, t.y, t.z)
       } // scenery shows its bullets itself: smash.shoot
     } else if (type === 'hurt') {
+      if (d.weapon === 'water') cam.shake(0.8)
       if (d.weapon === 'missile') play.hurtBig()
       else play.hurt()
       fight = 6
@@ -581,6 +582,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       const how = { guns: 'with guns', missile: 'with a missile', crash: 'You hit the scenery', aa: 'with help from base guns' }[d.weapon]
       const bot = pilots.get(d.by)?.bot ? ' (bot)' : ''
       if (!d.by && d.weapon === 'aa') say('Base guns got you', 'Stay outside the red ring around other bases')
+      else if (!d.by && map.heightAt(d.x, d.z) < 0 && d.y < 14) say('You hit the water', 'At this speed the sea is as hard as the ground')
       else if (!d.by) say('You crashed', 'Pull up a little earlier next time')
       else say(`${by}${bot} got you`, d.weapon === 'crash' ? `${how} while under fire` : how)
     }
@@ -748,6 +750,16 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     if (p.dist > 1600 || ground) return
     const overWater = o.y < 26 && map.heightAt(o.x, o.z) < 0
     if (overWater) mapView.wake(p.id, o.x, o.z, o.yaw, clamp((26 - o.y) / 14, 0, 1), fxDt)
+    // Belly or wingtip in the water.
+    p.wetWait = (p.wetWait ?? 0) - fxDt
+    if (overWater && p.wetWait <= 0 && o.y < seaUnder(o) + 0.5) {
+      p.wetWait = 0.16
+      const lean = Math.sin(o.roll)
+      TIP.set(Math.abs(lean) > 0.3 ? -Math.sign(lean) * p.view.span * 0.9 : 0, 0, 3).applyMatrix4(p.view.root.matrixWorld)
+      forward(o.yaw, 0, nose)
+      fx.splash(TIP.x, TIP.z, 0.45, nose.x * o.speed, nose.z * o.speed)
+      play.splash(TIP.x, 0, TIP.z, 0.5)
+    }
     if (overWater && o.y < 20 && smokeWait <= 0) {
       forward(o.yaw, 0, nose)
       fx.spray(o.x - nose.x * 6, o.z - nose.z * 6, nose.x * o.speed, nose.z * o.speed)
@@ -1035,6 +1047,12 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     drawHud(dt)
   }
 
+  // Less than 1.3 s to the water?
+  function sinking(s) {
+    if (s.ground || map.heightAt(s.x, s.z) >= 0) return false
+    const room = s.y - seaUnder(s)
+    return room < 4 || room < -Math.sin(s.pitch) * s.speed * 1.3
+  }
   function sounds(dt) {
     if (!alive || !me) return
     lockBeep -= dt
@@ -1048,8 +1066,9 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       play.critical()
     }
     warnBeep -= dt
-    const urgent = me.warn === 2 || danger === 2
-    if ((me.warn || danger) && warnBeep <= 0) {
+    const wet = sinking(predictor.state)
+    const urgent = me.warn === 2 || danger === 2 || wet
+    if ((me.warn || danger || wet) && warnBeep <= 0) {
       warnBeep = urgent ? 0.24 : 0.6
       play.warning(urgent)
     }
@@ -1120,7 +1139,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     frame.respawn = me?.respawn ?? 0
     frame.hurt = hurtGlow
     frame.cloud = cloudGlow
-    frame.warning = !frame.alive ? '' : danger === 2 ? 'Base guns! Get out' : incoming.length ? (me.flare > 0 ? 'Missile! Turn hard' : 'Missile! Drop flares') : s.auto ? 'Autopilot: turning back' : danger ? 'Enemy base ahead! Turn away' : range > ARENA.warn ? 'Leaving the arena' : me.warn === 1 ? 'Someone is locking on' : ''
+    frame.warning = !frame.alive ? '' : sinking(s) ? 'Water! Pull up' : danger === 2 ? 'Base guns! Get out' : incoming.length ? (me.flare > 0 ? 'Missile! Turn hard' : 'Missile! Drop flares') : s.auto ? 'Autopilot: turning back' : danger ? 'Enemy base ahead! Turn away' : range > ARENA.warn ? 'Leaving the arena' : me.warn === 1 ? 'Someone is locking on' : ''
     hud.draw(camera, frame, dt)
     touchUi.update({ missiles: frame.missiles, locked: frame.lock >= 0.999 && frame.missiles > 0, flare: frame.flare, incoming: incoming.length > 0, parked: frame.ground && !walk.on, foot: walk.on })
 

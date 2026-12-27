@@ -277,6 +277,17 @@ export function createWrecks(scene, map, fx, play, most) {
 
     if (how.end === 'crash') {
       const land = map.heightAt(p.x, p.z)
+      if (land <= 0 && p.y < 14) {
+        // Into the sea: like concrete at this speed. The pieces skip on over the water.
+        p.y = 2.5
+        fx.splash(p.x, p.z, 2, v.x, v.z)
+        play.splash(p.x, 0, p.z, 1)
+        bang(w, p, 0.8, v.multiplyScalar(0.5))
+        v.y = Math.abs(v.y) * 0.25 + 8
+        slam(w, p, v, 15)
+        play.crunch(p.x, p.y, p.z)
+        return finish(w)
+      }
       if (land > 0 && p.y - land < 14) {
         p.y = Math.max(p.y, land + 2.5)
         normal(p.x, p.z)
