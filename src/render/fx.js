@@ -112,6 +112,23 @@ export class Fx {
       this.bits.add(KIND.CHIP, x + rnd(2), y + rnd(1.5), z + rnd(2), vx + rnd(42), vy + rnd(32) + 10, vz + rnd(42), 1.6 + Math.random() * 1.4, 0.5 + Math.random() * 1.1, 0.5, c, c, 26, 0.8)
     }
   }
+  // Metal hit on a jet flying at (vx, vy, vz): sparks and flakes of its paint. big: a missile.
+  struck(x, y, z, vx, vy, vz, color, big) {
+    const b = this.bits
+    b.add(KIND.GLOW, x, y, z, vx, vy, vz, big ? 0.16 : 0.1, big ? 16 : 5, 3, FLASH, WARM, 0, 0)
+    for (let i = this.many(big ? 26 : 10); i > 0; i--) b.add(KIND.SPARK, x, y, z, vx + rnd(55), vy + rnd(55) + 6, vz + rnd(55), 0.25 + Math.random() * 0.3, 0.4, 0.2, SPARK, EMBER, 30, 1)
+    this.shreds(x, y, z, vx * 0.85, vy * 0.85, vz * 0.85, color, big ? 16 : 4)
+    b.add(KIND.SMOKE, x, y, z, vx * 0.6, vy * 0.6 + 2, vz * 0.6, big ? 1.1 : 0.45, 0.8, big ? 6 : 2.4, SMOKE_DARK, SMOKE, 0, 2)
+  }
+  // The fire of a jet goes out.
+  douse(x, y, z, vx, vy, vz) {
+    for (let i = this.many(9); i > 0; i--) this.bits.add(KIND.SMOKE, x + rnd(1), y + rnd(1), z + rnd(1), vx * 0.6 + rnd(6), vy * 0.6 + rnd(6) + 3, vz * 0.6 + rnd(6), 0.9 + Math.random() * 0.5, 1, 5.5, FOAM, SMOKE_WHITE, -2, 1.8, Math.random() * 0.25)
+  }
+  // A part is back in its place.
+  glint(x, y, z, vx, vy, vz) {
+    this.bits.add(KIND.GLOW, x, y, z, vx, vy, vz, 0.32, 7, 1.5, GLINT, GLINT, 0, 0)
+    for (let i = this.many(6); i > 0; i--) this.bits.add(KIND.GLOW, x, y, z, vx + rnd(14), vy + rnd(14), vz + rnd(14), 0.45, 0.9, 0.2, GLINT, GLINT, 0, 1)
+  }
   // Flames and smoke off a falling piece of wreck. still: it lies on the ground.
   burn(x, y, z, vx, vy, vz, k, still) {
     if (Math.random() > 0.35 + this.density * 0.65 || this.crowded()) return
@@ -314,6 +331,7 @@ const SMOKE_DARK = [0.13, 0.13, 0.16]
 const SMOKE = [0.42, 0.43, 0.48]
 const SMOKE_WHITE = [0.95, 0.97, 1]
 const SPRAY = [0.95, 1, 1]
+const GLINT = [0.7, 1.9, 2.6]
 const FOAM = [1.5, 1.6, 1.65]
 const DUST = [0.85, 0.72, 0.5]
 const EARTH = [0.24, 0.15, 0.09]

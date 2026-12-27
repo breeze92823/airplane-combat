@@ -34,7 +34,15 @@ export const SOUNDS = {
   bonus: { pri: 4.2, cap: 1, gap: 0.08, vol: 0.3, make: (r) => { const c = new Clip(0.7, r); bell(c, 990, 0, 0.7, 0.25); bell(c, 1485, 0.07, 0.6, 0.35); return c.done() } },
   cash: { pri: 4.1, cap: 2, gap: 0.06, vol: 0.28, takes: 3, make: (r) => { const c = new Clip(0.6, r); bell(c, v(r, 1568, 0.02), 0, 0.6, 0.12); bell(c, v(r, 2093, 0.02), 0.07, 0.7, 0.34); return c.noise({ type: 'high', f0: 7000, amp: 0.1, time: 0.06 }).done() } },
   // --- Your own jet
-  hurt: { pri: 4.3, cap: 2, gap: 0.05, vol: 0.5, takes: 3, duck: [0.8, 0.12], make: (r) => new Clip(0.4, r).noise({ type: 'low', f0: v(r, 1500), f1: 180, amp: 1, time: 0.16 }).tone({ f0: v(r, 150), f1: 48, amp: 0.8, time: 0.14 }).noise({ f0: v(r, 2600), amp: 0.35, time: 0.05, q: 5 }).drive(2).done() },
+  hurt: { pri: 4.3, cap: 2, gap: 0.05, vol: 0.5, takes: 3, duck: [0.8, 0.12], make: (r) => new Clip(0.4, r).noise({ type: 'low', f0: v(r, 1500), f1: 180, amp: 1, time: 0.16 }).tone({ f0: v(r, 150), f1: 48, amp: 0.8, time: 0.14 }).noise({ f0: v(r, 2600), amp: 0.35, time: 0.05, q: 5 }).drive(2).tone({ f0: v(r, 640), amp: 0.35, time: 0.14 }).tone({ f0: v(r, 1730), amp: 0.2, time: 0.09 }).done() },
+  // A missile: a heavy bang, then the ears ring while the rest stays far away.
+  hurtBig: { pri: 4.8, cap: 1, gap: 0.1, vol: 0.8, takes: 2, duck: [0.18, 0.75], make: (r) => new Clip(1.6, r).tone({ f0: v(r, 120), f1: 28, amp: 1, time: 0.5 }).noise({ type: 'low', f0: 2600, f1: 110, amp: 1.1, time: 0.4 }).noise({ f0: 1700, f1: 500, amp: 0.6, time: 0.3, q: 3, grain: 0.5, at: 0.04 }).drive(2.2).tone({ f0: 2900, amp: 0.13, time: 1.3, attack: 0.1, at: 0.08 }).done() },
+  // Hull nearly gone: two falling notes.
+  critical: { pri: 4.7, cap: 1, vol: 0.2, make: (r) => new Clip(0.4, r).tone({ type: 'square', f0: 620, f1: 560, amp: 0.7, time: 0.13 }).tone({ type: 'square', f0: 440, f1: 400, amp: 0.7, time: 0.15, at: 0.15 }).done() },
+  // A part snaps back into place.
+  mend: { pri: 3.7, cap: 2, gap: 0.09, vol: 0.36, takes: 2, make: (r) => { const c = new Clip(0.6, r).noise({ f0: 2300, f1: 900, amp: 1, time: 0.03 }).tone({ f0: v(r, 330), f1: 220, amp: 0.8, time: 0.09 }).tone({ f0: 1480, amp: 0.3, time: 0.12, at: 0.01 }); bell(c, 1175, 0.1, 0.4, 0.3); return c.done() } },
+  // Bullets on somebody's metal.
+  clank: { pri: 1.8, cap: 3, gap: 0.04, vol: 0.5, reach: 170, takes: 4, make: (r) => { const f = v(r, 760, 0.25); return new Clip(0.32, r).noise({ f0: 3200, f1: 900, amp: 0.9, time: 0.03 }).tone({ f0: f, f1: f * 0.94, amp: 0.7, time: 0.12 }).tone({ f0: f * 2.7, amp: 0.4, time: 0.08 }).tone({ f0: 170, f1: 70, amp: 0.6, time: 0.06 }).done() } },
   gun: { pri: 3.4, cap: 3, vol: 0.34, takes: 5, make: (r) => new Clip(0.2, r).noise({ f0: v(r, 1900), f1: 420, amp: 1, time: 0.075, q: 0.7 }).tone({ type: 'square', f0: v(r, 215), f1: 62, amp: 0.45, time: 0.065 }).noise({ type: 'high', f0: 4500, amp: 0.3, time: 0.014 }).drive(1.7).done() },
   missile: { pri: 3.9, cap: 1, vol: 0.5, duck: [0.75, 0.25], make: (r) => new Clip(1.2, r).noise({ f0: 420, f1: 2700, amp: 1, time: 0.75, attack: 0.03, grain: 0.2 }).tone({ type: 'saw', f0: 80, f1: 240, amp: 0.2, time: 0.4 }).noise({ type: 'low', f0: 500, f1: 90, amp: 0.8, time: 0.3 }).drive(1.5).done() },
   flare: { pri: 3.6, cap: 1, vol: 0.36, make: (r) => { const c = new Clip(0.9, r); for (let i = 0; i < 5; i++) c.noise({ type: 'high', f0: v(r, 2600), f1: 900, amp: 0.8, time: 0.17, at: i * 0.075 }).tone({ f0: 300, f1: 120, amp: 0.3, time: 0.05, at: i * 0.075 }); return c.done() } },
@@ -100,6 +108,8 @@ export const LOOPS = {
     }
     return c.loop()
   },
+  // Loose plates shaking in the wind.
+  rattle: (r) => { const c = new Clip(2.25, r).noise({ f0: 1500, amp: 0.25, time: 1e5, attack: 0.001, q: 2.5, grain: 0.6 }); for (let t = 0; t < 2.1; t += 0.035 + r() * 0.05) c.noise({ f0: 900 + r() * 1500, amp: 0.3 + r() * 0.5, time: 0.018, q: 3, at: t }); return c.loop() },
   jet: (r) => new Clip(2.25, r).noise({ f0: 620, amp: 1, time: 1e5, attack: 0.001, q: 0.8 }).noise({ type: 'low', f0: 260, amp: 1, time: 1e5, attack: 0.001 }).loop(),
 }
 // The drums of the music.

@@ -148,7 +148,7 @@ function start() {
     s.start(0, Math.random() * s.buffer.duration)
     return { s, f, pan, g }
   }
-  beds = { burner: loop('burner'), wind: loop('wind'), sea: loop('sea'), jungle: loop('jungle'), jets: Array.from({ length: FLYBYS }, () => ({ ...loop('jet'), of: null })) }
+  beds = { burner: loop('burner'), wind: loop('wind'), rattle: loop('rattle'), sea: loop('sea'), jungle: loop('jungle'), jets: Array.from({ length: FLYBYS }, () => ({ ...loop('jet'), of: null })) }
   startMusic()
 }
 
@@ -270,7 +270,7 @@ function makeEngine() {
   return { out, low, whine, band, sub }
 }
 
-// Once per frame. flight: { speed, boosting, pull (0..1, how hard it turns) } or null without a jet.
+// Once per frame. flight: { speed, boosting, pull (0..1, how hard it turns), rough (0..1, how hurt) } or null without a jet.
 // self: the own pose, not heard among `jets`.
 // place: { height: m above the ground, land: is that ground dry }. jets: the other jets' poses.
 export function updateAudio(camera, flight, intensity, place, jets = [], self = null) {
@@ -285,9 +285,13 @@ export function updateAudio(camera, flight, intensity, place, jets = [], self = 
   const set = (param, value, ease = 0.1) => param.setTargetAtTime(value, t, ease)
   const k = flight ? clamp((flight.speed - 60) / 140, 0, 1) : 0
   const moving = flight ? clamp(flight.speed / 60, 0.35, 1) : 0
-  set(engine.out.gain, flight ? (0.12 + k * 0.1) * moving : 0, 0.12)
+  // rough 0..1: hurt engines choke and drop in pitch, plates rattle.
+  const rough = flight?.rough ?? 0
+  const choke = rough > 0 && Math.sin(t * 23) * Math.sin(t * 7.3 + 1) > 0.55 - rough * 0.45 ? rough : 0
+  set(engine.out.gain, flight ? (0.12 + k * 0.1) * moving * (1 - choke * 0.75) : 0, choke || rough ? 0.02 : 0.12)
+  set(beds.rattle.g.gain, flight ? rough * rough * (0.1 + k * 0.12) : 0, 0.15)
   set(engine.low.frequency, 260 + k * 1500)
-  set(engine.whine.frequency, 150 + k * 330)
+  set(engine.whine.frequency, (150 + k * 330) * (1 - choke * 0.3), rough ? 0.03 : 0.1)
   set(engine.band.frequency, 500 + k * 1500)
   set(engine.sub.frequency, 46 + k * 44)
   set(beds.burner.g.gain, flight?.boosting ? 0.2 : 0, flight?.boosting ? 0.08 : 0.25)
@@ -348,6 +352,10 @@ export const play = {
   bonus: () => cast('bonus'),
   cash: () => cast('cash'),
   hurt: () => cast('hurt'),
+  hurtBig: () => cast('hurtBig'),
+  critical: () => cast('critical'),
+  mend: (x, y, z, near) => cast('mend', null, near),
+  clank: (x, y, z) => cast('clank', at(x, y, z)),
   explosion: (x, y, z, size = 1) => cast(size < 0.9 ? 'boom' : 'explosion', at(x, y, z), 0.7 + size * 0.3),
   missile: () => cast('missile'),
   missileAt: (x, y, z) => cast('missileAt', at(x, y, z)),

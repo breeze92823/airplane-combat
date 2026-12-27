@@ -10,6 +10,8 @@ import { erupting } from './shared/targets.js'
 import * as bloxity from './bloxity.js'
 import { createBossView } from './render/boss.js'
 import { bossPart } from './shared/boss.js'
+import { lastZone, ZONE } from './shared/damage.js'
+import { PAINT_CHIPS } from './render/wreck.js'
 import { getMap, mapOfRound, ROTATION } from './shared/maps.js'
 import { PAINTS } from './config.js'
 import { nextGoal } from './goal.js'
@@ -84,6 +86,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
   let lockBeep = 0
   let warnBeep = 0
   let whooshWait = 0
+  let hullBeep = 0
   let smokeWait = 0
   let volcanoWait = 0
   let wasBoosting = false
@@ -144,6 +147,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     const paint = paintOf(s), jet = jetId(s)
     if (p.view.look === `${jet}/${paint}`) return
     const was = p.view
+    p.dressed = false
     if (own(p.id)) was.setAvatar(null)
     scene.remove(was.root)
     was.dispose()
@@ -152,6 +156,58 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     scene.add(p.view.root)
     if (own(p.id) && !walk.on) p.view.setAvatar(ownAvatar)
     p.span = p.view.span
+  }
+
+  // Where a point on the jet of p is moving, m/s, into nose.
+  function drift(p) {
+    const o = own(p.id) ? pose : p.pose
+    forward(o.yaw, o.pitch, nose)
+    nose.x *= o.speed
+    nose.y *= o.speed
+    nose.z *= o.speed
+  }
+  // Somebody lost health: seen on the jet itself, by everybody.
+  function struck(p, share, zone) {
+    if (!p.shown || document.hidden || p.dist > 900) return
+    const big = share > 0.25
+    p.view.struck(zone, share)
+    if (own(p.id)) cam.jolt(zone === ZONE.LEFT ? -1 : zone === ZONE.RIGHT ? 1 : Math.random() < 0.5 ? -0.5 : 0.5, big ? 1 : 0.3)
+    drift(p)
+    p.view.spot(zone, TIP, 1)
+    fx.struck(TIP.x, TIP.y, TIP.z, nose.x, nose.y, nose.z, PAINT_CHIPS(paintIndex(p)).color, big)
+    if (!own(p.id)) play.clank(TIP.x, TIP.y, TIP.z)
+  }
+  const paintIndex = (p) => Number(p.view.look.split('/')[1])
+  // Parts that came off or are back, smoke and fire of a hurt jet.
+  function wear(p, o) {
+    const d = p.view.damage
+    if (d.off.length || d.on.length) {
+      drift(p)
+      if (p.dist < 700 && !document.hidden) {
+        for (const kind of d.off) wrecks.loose(kind, o, paintIndex(p), p.view.id)
+        if (d.off.length) play.tear(o.x, o.y, o.z)
+        if (d.on.length) {
+          for (const kind of d.on) {
+            p.view.spot(kind.startsWith('t') || kind.startsWith('a') || kind.startsWith('fl') ? (kind.endsWith('R') ? ZONE.RIGHT : ZONE.LEFT) : ZONE.TAIL, TIP)
+            fx.glint(TIP.x, TIP.y, TIP.z, nose.x, nose.y, nose.z)
+          }
+          if (own(p.id)) play.mend(0, 0, 0, 1)
+        }
+      }
+      d.off.length = d.on.length = 0
+    }
+    const health = p.hp / p.maxHp, burning = health < 0.2 && !!p.dressed
+    if (p.burning && !burning) {
+      drift(p)
+      p.view.spot(d.worst, TIP)
+      fx.douse(TIP.x, TIP.y, TIP.z, nose.x, nose.y, nose.z)
+    }
+    p.burning = burning
+    if (health >= 0.45 || smokeWait > 0) return
+    p.view.spot(d.worst, TIP)
+    if (!burning) return fx.smoke(TIP.x, TIP.y + 0.3, TIP.z, true)
+    drift(p)
+    fx.burn(TIP.x, TIP.y, TIP.z, nose.x, nose.y, nose.z, 0.5)
   }
 
   function dropPilot(id, p) {
@@ -197,12 +253,18 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       }
       if (p.life !== s.life) {
         p.life = s.life
-        p.gone = false
+        p.gone = p.dressed = p.burning = false
         p.track.clear()
         for (const t of p.trails) if (t) t.count = 0
       }
+      const lost = p.dressed && s.flags & FLAG.ALIVE ? p.hp - s.hp : 0
       p.flags = s.flags
       p.hp = s.hp
+      if (s.flags & FLAG.ALIVE) {
+        p.view.damage.set(s.hp / p.maxHp, s.wounds ?? 0, !p.dressed)
+        p.dressed = true
+        if (lost > 0.5) struck(p, lost / p.maxHp, lastZone(s.wounds ?? 0))
+      }
       p.score = s.score
       p.kills = s.kills
       p.deaths = s.deaths
@@ -356,15 +418,14 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
         if (m) fx.spark(m.x, m.y, m.z)
         return
       }
-      const p = pilots.get(d.id)
-      if (p) fx.spark(p.pose.x, p.pose.y, p.pose.z)
-      else if (d.target >= 0) {
+      if (d.target >= 0) { // a jet shows it itself: struck()
         const t = world.targets.where(d.target)
         world.targets.hit(d.target)
         fx.spark(t.x, t.y, t.z)
       }
     } else if (type === 'hurt') {
-      play.hurt()
+      if (d.weapon === 'missile') play.hurtBig()
+      else play.hurt()
       fight = 6
       if (d.weapon === 'boss') boss.shootAt(pose.x, pose.y, pose.z)
       hurtGlow = Math.min(1, hurtGlow + (d.weapon === 'missile' ? 0.9 : 0.35))
@@ -646,7 +707,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     const load = clamp(Math.abs(mine ? o.bank : o.roll) * 0.6, 0, 0.5)
     p.trails.forEach((t, i) => {
       if (!t) return
-      TIP.set(i ? p.view.span : -p.view.span, 0, 5 + p.view.sweep).applyMatrix4(p.view.root.matrixWorld)
+      TIP.set(i ? p.view.tip(1) : -p.view.tip(-1), 0, 5 + p.view.sweep).applyMatrix4(p.view.root.matrixWorld)
       fx.trails.feed(t, TIP.x, TIP.y, TIP.z, ground ? 0 : boosting ? 0.85 : 0.22 + load, fxDt)
     })
     if (p.dist > 1600 || ground) return
@@ -663,10 +724,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
         fx.dust(o.x - nose.x * 8, land, o.z - nose.z * 8, nose.x * o.speed, nose.z * o.speed, land > 9 && land < 180)
       }
     }
-    if (p.hp < p.maxHp * 0.45 && smokeWait <= 0) {
-      forward(o.yaw, o.pitch, nose)
-      fx.smoke(o.x - nose.x * 9, o.y - nose.y * 9 + 0.6, o.z - nose.z * 9, true)
-    }
+    wear(p, o)
     if (!mine && p.flags & FLAG.FIRING) {
       p.shotWait -= dt
       if (p.shotWait <= 0) {
@@ -898,6 +956,9 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     const below = map.heightAt(camera.position.x, camera.position.z)
     heard.height = camera.position.y - Math.max(0, below)
     heard.land = below > 0
+    const health = alive && me ? me.hp / (pilots.get(net.id)?.maxHp ?? HEALTH.max) : 1
+    const rough = clamp((0.5 - health) / 0.4, 0, 1)
+    cam.rattle(s.ground ? 0 : clamp((0.3 - health) / 0.25, 0, 1))
     let flight = null
     if (alive && !walk.on) {
       flight = ownSound
@@ -909,6 +970,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       flight.vz = nose.z * s.speed
       const view = pilots.get(net.id)?.view
       flight.pull = view?.pull ?? 0
+      flight.rough = s.ground ? 0 : rough
       if (view?.cone > 1 && !boomed) play.sonic()
       boomed = view?.cone > 0
     }
@@ -941,6 +1003,11 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     if (me.lock && lockBeep <= 0) {
       lockBeep = me.lockT >= 1 ? 0.13 : lerp(0.36, 0.12, me.lockT)
       play.lock(me.lockT)
+    }
+    hullBeep -= dt
+    if (hullBeep <= 0 && !predictor.state.ground && me.hp < (pilots.get(net.id)?.maxHp ?? HEALTH.max) * 0.2) {
+      hullBeep = 0.85
+      play.critical()
     }
     warnBeep -= dt
     const urgent = me.warn === 2 || danger === 2

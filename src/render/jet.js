@@ -4,9 +4,11 @@ import {
   AdditiveBlending, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
 import { PAINTS } from '../config.js'
+import { ZONE } from '../shared/damage.js'
 import { clamp, wrapAngle } from '../shared/math.js'
 import { Builder } from './builder.js'
 import { createJetMaterial } from './jetMaterial.js'
+import { crazedGlass, JetDamage, spotOf } from './damage.js'
 import { createVapor } from './vapor.js'
 import { shapeOf } from './jetShapes.js'
 import { buildGear, buildJet, CANOPY, paintColors, painted, PART } from './jetModel.js'
@@ -76,6 +78,7 @@ const flameMaterial = new ShaderMaterial({
 const shieldGeometry = new SphereGeometry(11, 14, 10)
 const shieldMaterial = new MeshBasicMaterial({ color: '#8fe9ff', transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide })
 
+const KICK = [['p', 'vp'], ['y', 'vy'], ['r', 'vr']]
 const vapors = new Set() // jets whose vapor is marched right now
 const VAPORS = 3
 const local = new Matrix4()
@@ -88,7 +91,10 @@ export class JetView {
     this.root.rotation.order = 'YXZ'
     this.own = own
     this.look = `${id}/${paint}` // changes: the owner builds a new view
+    this.id = id
     this.material = createJetMaterial(id)
+    this.damage = new JetDamage(id, this.material)
+    this.kick = { p: 0, y: 0, r: 0, vp: 0, vy: 0, vr: 0 } // how a hit rocks the drawn jet, rad
     this.span = shapeOf(id).span
     this.sweep = shapeOf(id).sweep
     this.near = new Mesh(geometry(paint, 2, id, !own), this.material)
@@ -169,6 +175,22 @@ export class JetView {
     this.material.userData.power.value = this.power
   }
 
+  // A hit on `zone` for `share` of the health: the jet is knocked away from it. Only drawn.
+  struck(zone, share) {
+    const k = this.kick, hard = Math.min(5, 1 + share * 9) * (this.own && calm.matches ? 0.25 : 1), side = zone === ZONE.LEFT ? -1 : zone === ZONE.RIGHT ? 1 : Math.random() < 0.5 ? -0.5 : 0.5
+    k.vr += side * hard
+    k.vy += side * hard * 0.25
+    k.vp += (zone === ZONE.NOSE ? 0.5 : zone === ZONE.TAIL ? -0.5 : 0.15) * hard
+  }
+  // A point on the skin of a zone, in the world.
+  spot(zone, out, spread = 0) {
+    return spotOf(zone, this.id, out, spread).applyMatrix4(this.root.matrixWorld)
+  }
+  // Half the wing that is still there on this side (1 right, -1 left).
+  tip(side) {
+    return this.span * (this.damage.missing.has(side > 0 ? 'tipR' : 'tipL') ? 0.72 : 1)
+  }
+
   setAvatar(group) {
     if (this.avatar) this.root.remove(this.avatar)
     this.avatar = group
@@ -218,7 +240,14 @@ export class JetView {
   update(pose, dt, time, { boosting, braking, protect, ground, distance, lod }) {
     const r = this.root
     r.position.set(pose.x, pose.y, pose.z)
-    r.rotation.set(pose.pitch, pose.yaw, pose.roll)
+    const k = this.kick
+    for (const [a, v] of KICK) {
+      k[v] += (-k[a] * 110 - k[v] * 8) * Math.min(dt, 0.03)
+      k[a] += k[v] * Math.min(dt, 0.03)
+    }
+    r.rotation.set(pose.pitch + k.p, pose.yaw + k.y, pose.roll + k.r)
+    this.damage.ease(dt)
+    this.canopy.material = this.damage.want[ZONE.NOSE] > 0.5 ? crazedGlass() : canopyMaterial
     const near = distance < lod
     this.near.visible = this.own || distance < lod * 0.4
     this.middle.visible = near && !this.near.visible
@@ -229,7 +258,9 @@ export class JetView {
     this.power += (want - this.power) * Math.min(1, dt * 8)
     const flicker = 1 + Math.sin(time * 61 + pose.x) * 0.08 + Math.sin(time * 97) * 0.06
     const wide = 0.7 + this.power * 0.45
-    this.flame.scale.set(1, wide, (1.5 + this.power * 8.5) * flicker)
+    // Hurt engines cough.
+    const cough = this.damage.want[ZONE.TAIL] > 0.5 && Math.sin(time * 23) * Math.sin(time * 7.3 + 1) > 0.25 ? 0.3 : 1
+    this.flame.scale.set(1, wide, (1.5 + this.power * 8.5) * flicker * cough)
     flameTime.value = time % 100
     if (near) this.animate(pose, dt, time, { boosting, braking, ground })
     else this.was = null

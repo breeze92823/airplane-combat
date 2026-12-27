@@ -59,7 +59,8 @@ export function createBench({ on, renderer, describe }) {
     for (let i = 0; i < OTHERS; i++) {
       const p = state.pilots.get(`b${i}`)
       crowdPose(scene, i, t, p)
-      p.hp = i % 4 === 0 ? 20 : 70 // some trail smoke
+      p.hp = i % 4 === 0 ? 12 : i % 4 === 1 ? 30 : 70 // some burn, some trail smoke
+      p.wounds = i % 4 === 0 ? 0b01111011 : i % 4 === 1 ? 0b00001110 : 0b00000001
       p.flags = FLAG.ALIVE | (scene.war && (tick + i * 7) % 60 < 25 ? FLAG.FIRING : 0) | (i % 3 === 0 ? FLAG.BOOSTING : 0)
     }
     let i = 0

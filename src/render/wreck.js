@@ -6,6 +6,7 @@ import { PAINTS } from '../config.js'
 import { clamp, mulberry32 } from '../shared/math.js'
 import { endingOf } from '../shared/wreck.js'
 import { bodyOf } from './jet.js'
+import { inPiece } from './damage.js'
 import { createJetMaterial } from './jetMaterial.js'
 import { PART } from './jetModel.js'
 
@@ -16,6 +17,7 @@ const DRAG = 0.22
 const FAR = 900 // m: beyond this a wreck stays in one piece until it lands
 const FALL = 4.2 // s a wreck may take to the ground; higher up it blows apart in the air
 
+// mask: the pieces to keep, or the name of a small part (damage.js).
 // --- Cutting up the jet ---------------------------------------------------------------------------------
 const cuts = new Map() // look/mask -> { geometry, centre }
 const splits = new Map() // jet -> which piece each triangle belongs to
@@ -44,10 +46,13 @@ export function cut(paint, id, mask) {
   let c = cuts.get(key)
   if (c) return c
   const g = bodyOf(paint, id)
-  const of = split(id, g), from = g.index.array, at = g.attributes.position.array
+  const from = g.index.array, at = g.attributes.position.array, part = g.attributes.part.array
+  const of = split(id, g), small = typeof mask === 'string'
+  const mean = (t, k) => (at[from[t] * 3 + k] + at[from[t + 1] * 3 + k] + at[from[t + 2] * 3 + k]) / 3
+  const wanted = (t) => (small ? inPiece(mask, id, mean(t * 3, 0), mean(t * 3, 1), mean(t * 3, 2), part[from[t * 3]]) : of[t] & mask)
   const index = []
   const centre = new Vector3()
-  for (let t = 0; t < of.length; t++) if (of[t] & mask) for (let k = 0; k < 3; k++) {
+  for (let t = 0; t < of.length; t++) if (wanted(t)) for (let k = 0; k < 3; k++) {
     const i = from[t * 3 + k]
     index.push(i)
     centre.x += at[i * 3]
@@ -152,6 +157,25 @@ export function createWrecks(scene, map, fx, play, most) {
   let nextWreck = 0
   const wrecks = Array.from({ length: 12 }, () => ({ id: '', look: 0, jet: '', color: [1, 1, 1], end: '', main: null, at: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }, bangAt: 0, age: 0, done: true, simple: false, rand: Math.random }))
 
+  const scraps = { rand: Math.random, main: null, done: true, end: '', simple: false, color: [1, 1, 1], look: 0, jet: '' } // whose the small parts are
+  // A part torn off a jet that flies on. kind: see damage.js.
+  function loose(kind, pose, paint, jet) {
+    if (pieces.filter((c) => c.on).length > most * 0.7) return
+    scraps.look = paint
+    scraps.jet = jet
+    q0.setFromEuler(e.set(pose.pitch, pose.yaw, pose.roll))
+    const side = kind.endsWith('R') ? 1 : -1
+    b.set(0, 0, -1).applyQuaternion(q0).multiplyScalar((pose.speed || 100) * 0.62)
+    b.addScaledVector(r.set(1, 0, 0).applyQuaternion(q0), side * (9 + Math.random() * 9))
+    b.y += 7 + Math.random() * 7
+    const c = piece(scraps, kind, u.set(pose.x, pose.y, pose.z), q0, b)
+    if (!c) return
+    spin(c, scraps, 11)
+    c.size = 0.4
+    c.drag = 0.7
+    c.left = 4
+    c.burn = kind.startsWith('tip') || kind.startsWith('fin') ? 0.4 : 0.15
+  }
   // A free piece, or the one that has been lying about the longest.
   function take() {
     let old = null
@@ -504,6 +528,7 @@ export function createWrecks(scene, map, fx, play, most) {
 
   return {
     start,
+    loose,
     get falling() { return pieces.filter((c) => c.on).length },
     pieces,
     // The map's contents changed.
@@ -564,7 +589,7 @@ export function createWrecks(scene, map, fx, play, most) {
 }
 
 const chips = new Map()
-function PAINT_CHIPS(paint) {
+export function PAINT_CHIPS(paint) {
   const k = paint % PAINTS.length
   if (!chips.has(k)) {
     const hex = parseInt(PAINTS[k][0].slice(1), 16)

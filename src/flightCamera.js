@@ -20,6 +20,8 @@ export function createFlightCamera(camera, map) {
 
   const seen = new Vector3() // the point the wreck camera looks at
   let watching = false
+  let loose = 0 // 0..1: a hurt jet trembles
+  const jolt = { y: 0, r: 0, vy: 0, vr: 0 } // a hit from one side, rad
   function decay(dt) {
     shake = Math.max(0, shake - shake * CHASE.shakeDecay * dt - 0.02 * dt)
     return shake * shake * 0.035
@@ -52,7 +54,17 @@ export function createFlightCamera(camera, map) {
       camera.rotateY(Math.sin(time * 39 + 1) * k)
       camera.updateMatrixWorld()
     },
-    snap: () => (snap = true),
+    snap: () => {
+      snap = true
+      loose = jolt.y = jolt.r = jolt.vy = jolt.vr = 0
+    },
+    // side: 1 = hit on the right. hard: 0..1.
+    jolt(side, hard) {
+      if (calm.matches) return
+      jolt.vr += side * hard * 1.3
+      jolt.vy += side * hard * 0.6
+    },
+    rattle: (k) => (loose = calm.matches ? 0 : k),
     shake: (k) => (shake = Math.min(1.6, shake + k * (calm.matches ? 0.15 : 1))),
     // pose: the jet as drawn. aim: { aimYaw, aimPitch }.
     update(dt, pose, aim) {
@@ -81,8 +93,13 @@ export function createFlightCamera(camera, map) {
       }
       camera.position.y = Math.max(camera.position.y, 3, map.heightAt(camera.position.x, camera.position.z) + 4)
 
-      const k = decay(dt)
-      euler.set(look.pitch + Math.sin(time * 47) * k, look.yaw + Math.sin(time * 39 + 1) * k, look.roll + Math.sin(time * 53 + 2) * k)
+      const k = decay(dt) + loose * 0.0022
+      const step = Math.min(dt, 0.03)
+      jolt.vy += (-jolt.y * 120 - jolt.vy * 11) * step
+      jolt.vr += (-jolt.r * 120 - jolt.vr * 11) * step
+      jolt.y += jolt.vy * step
+      jolt.r += jolt.vr * step
+      euler.set(look.pitch + Math.sin(time * 47) * k, look.yaw + Math.sin(time * 39 + 1) * k + jolt.y, look.roll + Math.sin(time * 53 + 2) * k + jolt.r)
       camera.quaternion.setFromEuler(euler)
 
       let fov = CHASE.fov + Math.max(0, fast) * CHASE.boostFov * (calm.matches ? 0.4 : 1)
