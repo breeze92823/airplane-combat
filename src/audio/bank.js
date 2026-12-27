@@ -80,6 +80,24 @@ export const SOUNDS = {
     return c.drive(1.6).done()
   } },
   clang: { pri: 2.1, cap: 3, gap: 0.05, vol: 0.42, reach: 150, late: true, takes: 4, make: (r) => { const f = v(r, 520, 0.3); return new Clip(0.55, r).noise({ f0: 2400, f1: 700, amp: 0.7, time: 0.04 }).tone({ f0: f, amp: 0.7, time: 0.3 }).tone({ f0: f * 2.76, amp: 0.45, time: 0.2 }).tone({ f0: f * 5.4, amp: 0.25, time: 0.1 }).done() } },
+  // --- Things that break
+  shatter: { pri: 2.5, cap: 3, gap: 0.06, vol: 0.6, reach: 230, late: true, takes: 3, make: (r) => {
+    const c = new Clip(1.3, r).noise({ type: 'high', f0: 4200, amp: 1, time: 0.07 }).noise({ f0: 2500, f1: 1200, amp: 0.5, time: 0.12 })
+    for (let i = 0; i < 26; i++) c.tone({ f0: 2100 + r() * 4200, amp: 0.1 + r() * 0.22, time: 0.05 + r() * 0.13, at: 0.03 + r() * r() * 0.95 })
+    return c.done()
+  } },
+  crumble: { pri: 2.5, cap: 3, gap: 0.08, vol: 0.85, reach: 280, late: true, takes: 3, make: (r) => {
+    const c = new Clip(2.3, r).noise({ type: 'low', f0: 900, f1: 90, amp: 0.8, time: 1.3, attack: 0.02, grain: 0.4 }).tone({ f0: 80, f1: 32, amp: 0.6, time: 0.4 })
+    for (let i = 0; i < 18; i++) c.noise({ type: 'low', f0: 500 + r() * 1300, f1: 200, amp: 0.75 - i * 0.032, time: 0.04 + r() * 0.08, at: 0.02 + r() * 1.5 })
+    return c.drive(1.4).done()
+  } },
+  // Steel or rock giving way before it falls.
+  groan: { pri: 2.7, cap: 2, gap: 0.3, vol: 0.75, reach: 380, late: true, takes: 2, make: (r) => new Clip(2.4, r).tone({ type: 'saw', f0: v(r, 88), f1: 52, amp: 0.7, time: 1.9, attack: 0.25, wobble: 0.09 }).tone({ type: 'saw', f0: v(r, 214), f1: 118, amp: 0.35, time: 1.6, attack: 0.3, wobble: 0.13 }).noise({ f0: 700, f1: 260, amp: 0.55, time: 1.8, attack: 0.2, q: 5, grain: 0.6 }).drive(1.3).done() },
+  clatter: { pri: 1.5, cap: 3, gap: 0.05, vol: 0.4, reach: 150, late: true, takes: 4, make: (r) => { const c = new Clip(0.7, r); for (let i = 0; i < 5; i++) c.noise({ type: 'low', f0: 900 + r() * 1500, f1: 250, amp: 0.9 - i * 0.15, time: 0.05, at: i * 0.09 + r() * 0.05 }).tone({ f0: 180 + r() * 260, amp: 0.3, time: 0.06, at: i * 0.09 }); return c.done() } },
+  // Bullets on wood, stone and glass; metal has clank.
+  tick: { pri: 1.1, cap: 3, gap: 0.05, vol: 0.32, reach: 130, takes: 4, make: (r) => new Clip(0.2, r).noise({ f0: v(r, 1300, 0.3), f1: 420, amp: 1, time: 0.05, q: 1.4 }).tone({ f0: v(r, 240), f1: 110, amp: 0.5, time: 0.04 }).done() },
+  // One more in a row; the pitch climbs with it.
+  combo: { pri: 4.3, cap: 2, vol: 0.3, make: (r) => { const c = new Clip(0.6, r); c.noise({ f0: 1800, f1: 600, amp: 0.5, time: 0.04 }); bell(c, 587, 0, 0.8, 0.22); bell(c, 880, 0.05, 0.6, 0.3); return c.done() } },
   splash: { pri: 2.3, cap: 3, gap: 0.06, vol: 0.8, reach: 240, late: true, takes: 3, make: (r) => new Clip(1.7, r).tone({ f0: 110, f1: 38, amp: 0.7, time: 0.22 }).noise({ type: 'low', f0: 1500, f1: 260, amp: 1, time: 0.4 }).noise({ f0: v(r, 2600), f1: 900, amp: 0.55, time: 1.1, attack: 0.09, at: 0.06, grain: 0.35 }).done() },
   rumble: { pri: 1.6, cap: 2, gap: 0.4, vol: 0.9, reach: 700, takes: 2, make: (r) => new Clip(2.4, r).noise({ type: 'low', f0: v(r, 140), f1: 46, amp: 1, time: 1.7, attack: 0.3, grain: 0.3 }).tone({ f0: 44, f1: 30, amp: 0.4, time: 1.4, attack: 0.2, wobble: 0.1 }).done() },
   pop: { pri: 2.6, cap: 2, vol: 0.7, reach: 300, takes: 2, make: (r) => new Clip(0.5, r).noise({ f0: v(r, 2800), f1: 500, amp: 1, time: 0.09 }).tone({ f0: 540, f1: 130, amp: 0.6, time: 0.14 }).noise({ f0: 900, f1: 1800, amp: 0.25, time: 0.3, at: 0.05, grain: 0.3 }).done() },

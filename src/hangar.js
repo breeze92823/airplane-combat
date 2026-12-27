@@ -18,8 +18,8 @@ const WHY = {
   cash: 'Not enough Cash yet', level: 'Your level is too low', owned: 'You already have this', offline: 'Could not reach your save. Try again in a moment',
   busy: 'One moment…', video: 'That video did not count. Try again later', max: 'Already at the top', used: 'One swap a day', none: 'No crates left',
 }
-const KINDS = { paint: 'Paint', trail: 'Contrail', boom: 'Takedown effect', title: 'Title' }
-const BOOMS = { 'b-confetti': '🎉', 'b-fireworks': '🎆', 'b-lightning': '⚡' }
+const KINDS = { paint: 'Paint', trail: 'Contrail', boom: 'Explosion style', title: 'Title' }
+const BOOMS = { 'b-confetti': '🎉', 'b-fireworks': '🎆', 'b-lightning': '⚡', 'b-bubbles': '🫧', 'b-shock': '💠', 'b-nova': '🌟' }
 
 // ask(message); picture(jetId) -> canvas; onClose()
 export function createHangar({ ask, picture, onClose, watch, canWatch }) {

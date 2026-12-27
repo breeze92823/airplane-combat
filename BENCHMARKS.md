@@ -110,3 +110,16 @@ Same laptop, same evening. The dogfight scene brings a jet down every 0.8 s, so 
 | | CPU / GPU ms | 2.5 / 3.5 | 2.5 / 2.9 | 2.2 / 2.9 | 2.4 / 3.5 | 2.6 / 4.1 |
 
 Most draws and triangles: High 124 and 137k (before 100 and 122k), Medium 83 and 90k. **Not measured: a real phone.**
+
+## Destruction phases 2 to 8: hurt jets and breaking scenery, 2026-12-27
+
+The dogfight scene now also breaks something on the ground every 0.6 s, and half of the jets are damaged.
+
+| Preset, pixels | | Launch | Sea | Canyon | Dogfight | Clouds |
+|---|---|---|---|---|---|---|
+| High, 592x1069 | fps | 60 | 60 | 60 | 60 | 60 |
+| | CPU / GPU ms | 4.4 / 8.1 | 3.4 / 7.7 | 3.2 / 7.4 | 3.2 / 11.2 | 2.5 / 11.2 |
+| Medium, 375x812 | fps | 60 | 60 | 60 | 60 | 60 |
+| | CPU / GPU ms | 2.1 / 2.9 | 1.9 / 2.6 | 1.9 / 2.8 | 2.1 / 3.0 | 2.3 / 2.7 |
+
+Most draws and triangles: High 128 and 130k, Medium 89 and 82k (fewer triangles than before: buildings are culled one by one). **Not measured: a real phone.**

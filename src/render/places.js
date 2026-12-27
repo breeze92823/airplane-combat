@@ -1,11 +1,12 @@
 // Draws what people built: villages, harbours, lighthouses, radar stations, turbines, ruins and ships.
 // The solid boxes come from shared/places.js and shared/ships.js; everything here stays close to them.
 import {
-  AdditiveBlending, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D,
-  PlaneGeometry, ShaderMaterial, UniformsLib, UniformsUtils,
+  AdditiveBlending, BatchedMesh, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D,
+  PlaneGeometry, Quaternion, ShaderMaterial, UniformsLib, UniformsUtils, Vector3,
 } from 'three'
 import { mulberry32 } from '../shared/math.js'
 import { createCity } from './city.js'
+import { BREAKS, BROKEN, fallAngle, FALL_TIME } from '../shared/breakables.js'
 import { shipAt } from '../shared/ships.js'
 import { Builder } from './builder.js'
 import { createDetailMap } from './detailMap.js'
@@ -58,42 +59,50 @@ function house(p, rand) {
   if (h > 6) for (const x of [-w * 0.3, 0, w * 0.3]) p.box([x, 6, d / 2 + 0.05], [1.3, 1.3, 0.2], GLASS)
   if (rand() < 0.5) p.box([w * 0.25, t, d * 0.15], [1, 2.4, 1], '#b9806a')
 }
-function villages(b, map) {
-  const rand = mulberry32(404)
-  let made = 0
-  for (let tries = 0; made < 7 && tries < 900; tries++) {
-    const isl = map.islands[Math.floor(rand() * map.islands.length)]
-    const a = rand() * 6.28, d = isl.r * (0.55 + rand() * 0.5)
-    const x = isl.x + Math.cos(a) * d, z = isl.z + Math.sin(a) * d, y = map.heightAt(x, z)
-    if (y < 6 || y > 32 || map.places.some((p) => Math.hypot(p.x - x, p.z - z) < 120)) continue
-    const spots = []
-    for (let k = 0; k < 60 && spots.length < 11; k++) {
-      const q = rand() * 6.28, r = 10 + rand() * 62, hx = x + Math.cos(q) * r, hz = z + Math.sin(q) * r, hy = map.heightAt(hx, hz)
-      const steep = Math.abs(map.heightAt(hx + 6, hz) - hy) + Math.abs(map.heightAt(hx, hz + 6) - hy)
-      if (hy < 5 || hy > 42 || steep > 1.8 || spots.some((s) => Math.hypot(s[0] - hx, s[2] - hz) < 14)) continue
-      spots.push([hx, hy, hz])
-    }
-    if (spots.length < 6) continue
-    made++
-    for (const [hx, hy, hz] of spots) house(placed(b, hx, hy, hz, Math.atan2(hx - x, hz - z) + Math.PI), rand)
-    // A chapel in the middle.
-    const p = placed(b, x, y, z, rand() * 6)
-    p.box([0, 4, 0], [7, 11, 11], WHITE)
-    p.box([0, 8, 7], [5, 20, 5], WHITE)
-    p.pole([0, 17.5, 7], [0, 25, 7], 4, 0.1, '#4f8fd9', 4)
-  }
+// A chapel for the middle of a village.
+function chapel(p) {
+  p.box([0, 4, 0], [7, 11, 11], WHITE)
+  p.box([0, 8, 7], [5, 20, 5], WHITE)
+  p.pole([0, 17.5, 7], [0, 25, 7], 4, 0.1, '#4f8fd9', 4)
 }
+function column(p, h) {
+  p.pole([0, -4, 0], [0, h, 0], 1.5, 1.3, '#d9cdb4', 8)
+  if (h > 8) p.box([0, h + 0.5, 0], [4, 1, 4], '#e6dcc6')
+}
+// The altars of the ruins stay.
 function ruins(b, map) {
-  const rand = mulberry32(77)
   for (const [x, z] of [[-890, 1090], [960, -900], [40, 1400]]) {
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * 6.28, cx = x + Math.cos(a) * 19, cz = z + Math.sin(a) * 19, y = map.heightAt(cx, cz), h = 3 + rand() * 9
-      b.pole([cx, y - 4, cz], [cx, y + h, cz], 1.5, 1.3, '#d9cdb4', 8)
-      if (h > 8) b.box([cx, y + h + 0.5, cz], [4, 1, 4], '#e6dcc6', { rot: [0, a, 0] })
-    }
     const y = map.heightAt(x, z)
+    if (y < 1) continue
     b.box([x, y, z], [9, 3, 9], '#cfc2a6', { rot: [0, 0.5, 0] })
     b.pole([x, y, z], [x, y + 7, z], 1.4, 0.7, '#e6dcc6', 5)
+  }
+}
+// What a harbour is made of, each around its own foot.
+function crane(p, tone) {
+  const color = tone ? '#ffb720' : RED
+  for (const [x, z] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) p.pole([x, 0, z], [x * 0.6, 26, z * 0.6], 0.6, 0.45, color, 5)
+  p.box([0, 28, -10], [3.4, 3.4, 46], color)
+  p.box([0, 27, 5], [6, 5, 6], WHITE)
+  p.pole([0, 27, -22], [0, 11, -22], 0.12, 0.12, DARK, 4)
+  p.box([0, 9.5, -22], [3, 3, 7], '#4f8fd9')
+}
+function warehouse(p, tone) {
+  const w = tone ? 30 : 26
+  p.box([0, 6, 0], [w, 12, 15], tone ? '#f0dcc2' : '#e8edf5')
+  p.box([0, 12.6, 0], [w + 2, 1.4, 17], tone ? '#d95f76' : '#4f8fd9')
+  for (const x of tone ? [-9, 0, 9] : [-6, 6]) p.box([x, 4, -7.6], [6, 7, 0.4], DARK)
+}
+function containers(p, tone) {
+  const colors = [RED, '#4f8fd9', '#ffb720', '#58b08a', WHITE]
+  for (let k = 0; k < 3; k++) p.box([0, 2 + k * 3, 0], [5, 3, 12], colors[(tone + k * 3) * 7 % 5])
+}
+// Blackened blocks where something stood, about 1 m around.
+function rubble(p) {
+  const rand = mulberry32(9)
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4, r = Math.sqrt(i / 9) * 0.8, h = 0.1 + rand() * 0.22
+    p.box([Math.cos(a) * r, h * 0.3, Math.sin(a) * r], [0.2 + rand() * 0.3, h, 0.2 + rand() * 0.3], ['#4a4650', '#6b625c', '#2f2d35', '#857a70'][i % 4], { rot: [rand() * 0.6, rand() * 3, rand() * 0.6] })
   }
 }
 const DRAW = {
@@ -120,20 +129,6 @@ const DRAW = {
     p.box([0, 0, -14], [96, 7, 52], '#b7bcc8')
     p.box([0, 3.2, -39], [97, 1.4, 3], '#ffd23f')
     for (let i = -4; i <= 4; i++) p.pole([i * 11, -10, -39], [i * 11, 4.6, -39], 1, 1, DARK, 6)
-    for (const s of [-26, 26]) {
-      for (const [x, z] of [[-3, -33], [3, -33], [-3, -27], [3, -27]]) p.pole([s + x, 3, z], [s + x * 0.6, 29, -30 + (z + 30) * 0.6], 0.6, 0.45, s < 0 ? RED : '#ffb720', 5)
-      p.box([s, 31, -40], [3.4, 3.4, 46], s < 0 ? RED : '#ffb720')
-      p.box([s, 30, -25], [6, 5, 6], WHITE)
-      p.pole([s, 30, -52], [s, 14, -52], 0.12, 0.12, DARK, 4)
-      p.box([s, 12.5, -52], [3, 3, 7], '#4f8fd9')
-    }
-    p.box([-30, 9, 0], [26, 12, 15], '#e8edf5')
-    p.box([-30, 15.6, 0], [28, 1.4, 17], '#4f8fd9')
-    p.box([24, 9, 0], [30, 12, 15], '#f0dcc2')
-    p.box([24, 15.6, 0], [32, 1.4, 17], '#d95f76')
-    for (const x of [-36, -24, 15, 24, 33]) p.box([x, 7, -7.6], [6, 7, 0.4], DARK)
-    const colors = [RED, '#4f8fd9', '#ffb720', '#58b08a', WHITE]
-    for (let i = 0; i < 9; i++) p.box([-8 + (i % 3) * 5.4, 5 + Math.floor(i / 3) * 3 - (i > 6 ? 0 : 0), -18], [5, 3, 12], colors[(i * 7) % 5])
   },
 }
 
@@ -195,13 +190,86 @@ const SHIP = {
   },
 }
 
+// Everything that stands and can break: one draw call, each thing with its own place in it.
+const HOUSES = 9 // different ones
+function createStructures(scene, map) {
+  const drawn = map.breakables.filter((o) => o.ship < 0 && o.arch < 0 && o.kind !== 'tower')
+  const rand = mulberry32(404)
+  const shapes = new Map() // name -> geometry
+  const shape = (name, draw) => {
+    if (!shapes.has(name)) {
+      const b = new Builder()
+      draw(placed(b, 0, 0, 0, 0))
+      shapes.set(name, b.build())
+    }
+    return name
+  }
+  const nameOf = (o) => {
+    if (o.kind === 'house') return shape(`house${o.index % HOUSES}`, (p) => house(p, rand))
+    if (o.kind === 'column') return shape(`column${o.index}`, (p) => column(p, o.tall))
+    if (o.kind === 'chapel') return shape('chapel', chapel)
+    if (o.kind === 'radar') return shape('radar', (p) => DRAW.radar({ box: ([x, y, z], ...a) => p.box([x, y, z - 6], ...a), pole: (q, r, ...a) => p.pole([q[0], q[1], q[2] - 6], [r[0], r[1], r[2] - 6], ...a) }))
+    if (DRAW[o.kind]) return shape(o.kind, DRAW[o.kind])
+    return shape(`${o.kind}${o.tone}`, (p) => ({ crane, warehouse, containers })[o.kind](p, o.tone))
+  }
+  const names = drawn.map(nameOf)
+  shape('rubble', rubble)
+  let points = 0
+  for (const g of shapes.values()) points += g.attributes.position.count
+  const mesh = new BatchedMesh(drawn.length * 2, points, 1, platedMaterial({ side: DoubleSide }))
+  mesh.sortObjects = false
+  const ids = new Map([...shapes].map(([name, g]) => [name, mesh.addGeometry(g)]))
+  const m = new Matrix4(), q = new Quaternion(), turn = new Quaternion(), p = new Vector3(), s = new Vector3(), axis = new Vector3(), UP = new Vector3(0, 1, 0), color = new Color()
+  const rows = []
+  function pose(o, lean, yaw, high, grow) {
+    axis.set(-Math.cos(yaw), 0, Math.sin(yaw))
+    q.setFromAxisAngle(axis, lean).multiply(turn.setFromAxisAngle(UP, o.yaw))
+    return m.compose(p.set(o.x, o.y, o.z), q, s.set(grow, high * grow, grow))
+  }
+  drawn.forEach((o, k) => {
+    const id = mesh.addInstance(ids.get(names[k])), rest = mesh.addInstance(ids.get('rubble'))
+    mesh.setMatrixAt(id, pose(o, 0, 0, 1, 1))
+    mesh.setColorAt(id, color.set('#ffffff'))
+    mesh.setColorAt(rest, color)
+    const wide = Math.min(16, Math.max(3.5, (o.boxes ?? []).reduce((w, b) => Math.max(w, Math.min(b.w, b.d)), 0) * 0.75))
+    mesh.setMatrixAt(rest, m.compose(p.set(o.x, o.y + 0.2, o.z), q.setFromAxisAngle(UP, o.index), s.setScalar(wide)))
+    mesh.setVisibleAt(rest, false)
+    rows[o.index] = { id, rest }
+  })
+  mesh.computeBoundingSphere()
+  mesh.frustumCulled = false
+  scene.add(mesh)
+  for (const g of shapes.values()) g.dispose()
+  return {
+    mesh,
+    // stage: see breakables.js. grown: 0..1 while it is built again.
+    dress(i, stage, grown) {
+      const r = rows[i], o = map.breakables[i]
+      if (!r) return
+      const t = map.since[i], fall = BREAKS[o.kind].fall
+      let shown = stage < BROKEN
+      if (stage < BROKEN) mesh.setMatrixAt(r.id, pose(o, 0, 0, 1, Math.max(0.01, grown)))
+      else if (fall && t < FALL_TIME) {
+        shown = true
+        mesh.setMatrixAt(r.id, pose(o, fallAngle(t), map.turned[i], 1, 1))
+      } else if ((o.kind === 'warehouse' || o.kind === 'chapel' || o.kind === 'radar') && t < 0.6) {
+        shown = true
+        mesh.setMatrixAt(r.id, pose(o, t * 0.12, map.turned[i], 1 - (t / 0.6) ** 2 * 0.95, 1))
+      }
+      mesh.setVisibleAt(r.id, shown)
+      mesh.setVisibleAt(r.rest, stage === BROKEN && !shown)
+      mesh.setColorAt(r.id, color.setScalar([1, 0.8, 0.5, 0.45][stage]))
+    },
+  }
+}
+
 export function createPlaces(scene, map, foamMap) {
   const material = platedMaterial({ side: DoubleSide })
   const b = new Builder()
-  villages(b, map)
   ruins(b, map)
-  createCity(scene, map)
-  for (const p of map.places) if (DRAW[p.kind]) DRAW[p.kind](placed(b, p.x, p.y0, p.z, p.yaw))
+  const city = createCity(scene, map)
+  const structures = createStructures(scene, map)
+  for (const p of map.places) if (p.kind === 'harbour') DRAW[p.kind](placed(b, p.x, p.y0, p.z, p.yaw))
   const still = new Mesh(b.build(), material)
   still.matrixAutoUpdate = false
   scene.add(still)
@@ -231,6 +299,9 @@ export function createPlaces(scene, map, foamMap) {
     blade.quad(P(20, -0.25, 0), P(20, 0.35, 0.1), P(21.6, 0.2, 0), P(21.6, -0.2, 0), RED)
   }
   blade.pole([0, 0, 0.6], [0, 0, -1.4], 1.2, 0.3, WHITE, 8)
+  // Gone with what carries them.
+  const itemOf = (p) => p.items[0]
+  const alive = (p) => (map.gone[itemOf(p)] === BROKEN ? 0.0001 : 1)
   const radars = map.places.filter((p) => p.kind === 'radar'), turbines = map.places.filter((p) => p.kind === 'turbine')
   const dishes = moving(dish.build(), radars.length), blades = moving(blade.build(), turbines.length)
 
@@ -310,11 +381,16 @@ export function createPlaces(scene, map, foamMap) {
   const m = new Matrix4(), at = { x: 0, z: 0, yaw: 0 }
   return {
     material,
+    dress(i, stage, grown) {
+      if (map.breakables[i].kind === 'tower') city?.dress(i, stage)
+      else structures.dress(i, stage, grown)
+    },
     // time: seconds for show. clock: the server's, for the ships.
     update(time, clock) {
       radars.forEach((p, i) => {
         o.position.set(p.x + Math.sin(p.yaw) * 6, p.y0 + 24, p.z + Math.cos(p.yaw) * 6)
         o.rotation.set(0.25, time * 0.9 + i, 0)
+        o.scale.setScalar(alive(p))
         o.updateMatrix()
         dishes.setMatrixAt(i, o.matrix)
       })
@@ -322,6 +398,7 @@ export function createPlaces(scene, map, foamMap) {
       turbines.forEach((p, i) => {
         o.position.set(p.x - Math.sin(p.yaw) * 3, p.y0 + 48.5, p.z - Math.cos(p.yaw) * 3)
         o.rotation.set(0, p.yaw, time * 1.5 + i * 0.7)
+        o.scale.setScalar(alive(p))
         o.updateMatrix()
         blades.setMatrixAt(i, o.matrix)
       })
@@ -330,6 +407,7 @@ export function createPlaces(scene, map, foamMap) {
         for (let k = 0; k < 2; k++) {
           o.position.set(p.x, p.y0 + 36.7, p.z)
           o.rotation.set(-0.02, time * 0.5 + i * 2 + k * Math.PI, 0)
+          o.scale.setScalar(alive(p))
           o.updateMatrix()
           beam.setMatrixAt(i * 2 + k, o.matrix)
         }
@@ -342,12 +420,21 @@ export function createPlaces(scene, map, foamMap) {
           o.position.set(at.x, Math.sin(time * 0.9 + i * 2) * 0.3 * f.bob, at.z)
           o.rotation.set(Math.sin(time * 0.8 + i) * 0.014 * f.bob, at.yaw, Math.sin(time * 0.7 + i * 3) * 0.05 * f.bob)
           o.scale.setScalar(1)
+          const item = map.shipItems[map.ships.indexOf(s)], t = map.gone[item] === BROKEN ? map.since[item] : -1
+          if (t >= 0) {
+            // Rolls over and goes down by the stern; small ones are gone at once.
+            if (f.size < 0.2 || t > 17) o.scale.setScalar(0.0001)
+            o.rotation.z += Math.min(0.55, t * 0.075)
+            o.rotation.x += Math.min(0.32, t * 0.04)
+            o.position.y -= Math.max(0, t - 1.5) ** 1.6 * (0.3 + f.size * 0.45)
+          }
           o.updateMatrix()
           f.mesh.setMatrixAt(i, o.matrix)
           // The wake starts at the stern and trails behind.
           const long = 230 * f.size * (0.6 + Math.abs(s.speed) / 16), wide = 90 * f.size
           const c = Math.cos(at.yaw), k = Math.sin(at.yaw), back = 60 * f.size
-          m.set(c * wide, 0, k * long, at.x + k * back, 0, 1, 0, 1.32, -k * wide, 0, c * long, at.z + c * back, 0, 0, 0, 1)
+          const wash = t >= 0 ? 0.0001 : 1
+          m.set(c * wide * wash, 0, k * long * wash, at.x + k * back, 0, 1, 0, 1.32, -k * wide * wash, 0, c * long * wash, at.z + c * back, 0, 0, 0, 1)
           wake.setMatrixAt(w++, m)
         })
         f.mesh.instanceMatrix.needsUpdate = true

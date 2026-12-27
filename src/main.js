@@ -125,7 +125,7 @@ function switchMap(index) {
     mapView = createMapView(scene, map, renderer, lighting.sun, !COARSE_POINTER, postfx.last, mood)
     postfx.setClouds(mapView.clouds)
     repaint()
-    game.useMap(mapView)
+    game.useMap(mapView, index)
     built = ''
     applyQuality()
     hud.status('')
@@ -184,6 +184,7 @@ bloxity.loadingStep('Warming up the engines')
   scene.add(jet.root, missile)
   fx.warm()
   const cool = wrecks.warm()
+  game.warm()
   postfx.render()
   // Automatic quality may switch bloom and shadows off in a fight: have the shaders for that too.
   if (preset.bloom || preset.shadows) {

@@ -5,7 +5,7 @@ import { BoxGeometry, Color, InstancedBufferAttribute, InstancedMesh, Matrix4, M
 const NEON = ['#ff3fb4', '#3fd8ff', '#ffd23f', '#8f6bff']
 export function createCity(scene, map) {
   const list = map.places.filter((p) => p.kind === 'tower')
-  if (!list.length) return
+  if (!list.length) return null
   const g = new BoxGeometry(1, 1, 1)
   const size = new Float32Array(list.length * 3)
   const neon = new Float32Array(list.length * 3)
@@ -16,7 +16,12 @@ export function createCity(scene, map) {
     s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec3 vAt, vSize, vNeon, vOut;\nfloat hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }\nvoid main() {')
       .replace('#include <emissivemap_fragment>', /* glsl */ `
         float far = smoothstep(500.0, 1500.0, vFogDepth);
-        if (abs(vOut.y) < 0.5) {
+        if (vNeon.x < 0.0) {
+          vec2 at = vec2(abs(vOut.x) > 0.5 ? vAt.z : vAt.x, vAt.y), cell = floor(at / vec2(5.0, 7.0));
+          diffuseColor.rgb *= 0.35;
+          // A few embers behind the windows.
+          totalEmissiveRadiance += vec3(1.2, 0.35, 0.05) * step(0.93, hash21(cell)) * step(abs(vOut.y), 0.5) * (1.0 - far);
+        } else if (abs(vOut.y) < 0.5) {
           vec2 at = vec2(abs(vOut.x) > 0.5 ? vAt.z : vAt.x, vAt.y);
           float wide = abs(vOut.x) > 0.5 ? vSize.z : vSize.x;
           vec2 cell = floor(at / vec2(5.0, 7.0)), in1 = fract(at / vec2(5.0, 7.0));
@@ -44,4 +49,15 @@ export function createCity(scene, map) {
   mesh.computeBoundingSphere()
   mesh.matrixAutoUpdate = false
   scene.add(mesh)
+  const rows = new Map(list.map((p, i) => [p.items[0], i]))
+  const c = new Color()
+  return {
+    // Broken: the lights are out and it is black with soot. A negative colour says so to the shader.
+    dress(item, stage) {
+      const i = rows.get(item)
+      const out = stage === 3
+      ;(out ? c.setRGB(-1, -1, -1) : c.set(NEON[list[i].tone % NEON.length])).toArray(neon, i * 3)
+      g.attributes.neon.needsUpdate = true
+    },
+  }
 }

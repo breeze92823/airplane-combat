@@ -259,3 +259,11 @@ body.parked .hud-hint { bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(20
 .hud-boss div { height: 14px; margin-top: 3px; padding: 2px; border-radius: 8px; background: rgba(40, 10, 60, 0.7); }
 .hud-boss i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, #ff3b30, #ff9d2e); transform-origin: left; transition: transform 0.2s; }
 #hud:has(.hud-boss:not([hidden])) .hud-top { margin-top: 34px; }
+
+.hud-combo { white-space: pre; display: flex; justify-content: center; align-items: baseline; gap: 8px; min-height: 0; font-size: clamp(15px, 3vmin, 22px); font-weight: 700; color: #fff; }
+.hud-combo:empty { display: none; }
+.hud-combo b { font-size: 1.8em; line-height: 1; color: #ffb23a; text-shadow: 0 2px 0 rgba(90, 30, 0, 0.8); }
+.hud-combo.hot b { color: #ff5a36; }
+.hud-combo.pop b { animation: combo 0.28s ease-out; }
+@keyframes combo { 0% { transform: scale(1.9) rotate(-8deg); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .hud-combo.pop b { animation: none; } }

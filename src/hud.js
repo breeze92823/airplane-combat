@@ -51,6 +51,8 @@ export function createHud({ onScoreTap, onAction }) {
 
   const top = el('div', 'hud-top', root)
   const banner = el('div', 'hud-banner', top)
+  const combo = el('div', 'hud-combo', top)
+  let comboTimer = 0, comboCash = 0
   const pops = el('div', 'hud-pops', top)
   // The airship: all its health in one bar.
   const bossBar = el('div', 'hud-boss', root)
@@ -485,10 +487,23 @@ export function createHud({ onScoreTap, onAction }) {
       cloud.style.opacity = f.cloud.toFixed(2)
 
       if (hintTimer > 0 && (hintTimer -= dt) <= 0) hint.classList.add('gone')
+      if (comboTimer > 0 && (comboTimer -= dt) <= 0) combo.textContent = ''
       if (bannerTimer > 0 && (bannerTimer -= dt) <= 0) {
         banner.classList.remove('pop')
         banner.textContent = ''
       }
+    },
+    // Things destroyed in a row.
+    combo(n, points, cash) {
+      comboCash = n > 1 ? comboCash + cash : cash
+      combo.replaceChildren()
+      el('b', '', combo, n > 1 ? `x${n}` : '')
+      el('span', '', combo, `+${points}  +$${comboCash}`)
+      combo.classList.remove('pop')
+      void combo.offsetWidth // restart the animation
+      combo.classList.add('pop')
+      combo.classList.toggle('hot', n >= 5)
+      comboTimer = 2.6
     },
     hitMark: () => (hitFlash = 0.12),
     killMark: () => (killFlash = 0.45),

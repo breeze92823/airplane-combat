@@ -1,6 +1,7 @@
 // ?bench flies the benchmark instead of joining a server and shows the numbers at the end (also in
 // window.__bench). ?bench=Low|Medium|High|Ultra picks the preset, &auto leaves automatic quality on.
 import './bench.css'
+import { CORAL_ISLES as MAP } from '../shared/map.js'
 import { TICK_RATE } from '../shared/tuning.js'
 import { createGpuTimer } from './gpuTimer.js'
 import { createDriver, crowdPose, OTHERS, SCENES, SCENE_SECONDS, startState, toButtons } from './route.js'
@@ -14,12 +15,14 @@ const NAMES = Array.from({ length: OTHERS }, (_, i) => `Bot ${i + 1}`)
 export function createBench({ on, renderer, describe }) {
   const gpu = createGpuTimer(renderer.getContext())
   const rows = SCENES.map((s) => ({ name: s.name, frame: [], cpu: [], gpu: [], calls: 0, triangles: 0 }))
-  const state = { tick: 0, pilots: new Map(), missiles: new Map() }
+  const state = { tick: 0, pilots: new Map(), missiles: new Map(), broken: new Map() }
+  let smashed = 0
   const me = {
     ack: 1e9, life: 0, alive: true, s: null, hp: 70, protect: 0, respawn: 0, missiles: 2, reload: 1, flare: 0,
     lock: '', lockT: 0, warn: 0, nemesis: '', cash: 1200, wings: [0, 0],
   }
   const input = {}
+  let order = null
   let start = 0
   let index = -1
   let entered = 0
@@ -41,7 +44,8 @@ export function createBench({ on, renderer, describe }) {
 
   function enter(i) {
     index = i
-    step = downs = 0
+    step = downs = smashed = 0
+    state.broken.clear()
     const scene = SCENES[i]
     driver = createDriver(scene)
     for (const p of state.pilots.values()) p.life++
@@ -116,6 +120,14 @@ export function createBench({ on, renderer, describe }) {
         const v = state.pilots.get(`b${n}`)
         on.event('down', { id: `b${n}`, by: 'b0', byWing: false, weapon: 'missile', baseOf: '', points: 0, streak: 0, assists: [], x: v.x, y: v.y, z: v.z })
         v.life++
+      }
+      // And something on the ground breaks every 0.6 s, the closest first.
+      if (SCENES[index].war && at - i * SCENE_SECONDS > (smashed + 1) * 0.6) {
+        const [x, , z] = SCENES[index].start
+        order ||= MAP.breakables.filter((b) => b.ship < 0).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+        const b = order[smashed++ % order.length]
+        state.broken.set(String(b.index), 3)
+        on.event('break', { i: b.index, by: '', yaw: smashed })
       }
       const row = at >= 0 && at - i * SCENE_SECONDS > SKIP ? rows[i] : null
       if (row) row.frame.push(ms)

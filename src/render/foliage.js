@@ -90,11 +90,12 @@ function takePictures(renderer, target, shapes, sun) {
   material.dispose()
 }
 
-function createPictures(texture, plants) {
+function createPictures(texture, plants, starts) {
   const total = plants.reduce((s, p) => s + p.length / STRIDE, 0)
   const place = new Float32Array(total * 4), look = new Float32Array(total * 3)
   let o = 0
   plants.forEach((p, kind) => {
+    starts.push(o)
     for (let i = 0; i < p.length; i += STRIDE, o++) {
       place.set([p[i], p[i + 1], p[i + 2], p[i + 4] * KINDS[kind].size], o * 4)
       look.set([kind, p[i + 5], p[i + 3] % 2 > 1 ? -1 : 1], o * 3)
@@ -218,7 +219,10 @@ export function createFoliage(scene, map, renderer, sun, light, rich, mood) {
   const plants = KINDS.map((k, i) => (mood.plants.includes(k.name) ? scatter(map, k, 99 + i * 7, light) : new Float32Array(0)))
   const album = createAlbum()
   takePictures(renderer, album, shapes, sun)
-  const pictures = createPictures(album.texture, plants)
+  const starts = [] // where each kind begins in the pictures
+  const pictures = createPictures(album.texture, plants, starts)
+  const felled = [] // { kind, i, size, back }: gone for a while
+  let clock = 0
   scene.add(pictures)
   const model = swaying({ vertexColors: true, side: DoubleSide }, 1)
   const near = KINDS.map((k, i) => {
@@ -272,8 +276,31 @@ export function createFoliage(scene, map, renderer, sun, light, rich, mood) {
     })
   }
 
+  const place = pictures.geometry.attributes.place
+  function setSize(kind, i, size) {
+    plants[kind][i + 4] = size
+    place.setW(starts[kind] + i / STRIDE, size * KINDS[kind].size)
+    place.needsUpdate = true
+    at.x = 1e9 // choose again which are models
+  }
   let gust = 0
   return {
+    // Something went off at (x, z): what grows within r is gone, for 90 s.
+    fell(x, z, r, fx) {
+      if (felled.length > 400) return
+      let most = rich ? 14 : 6
+      for (let kind = 0; kind < plants.length; kind++) {
+        const list = plants[kind]
+        for (let i = 0; i < list.length && most > 0; i += STRIDE) {
+          const dx = list[i] - x, dz = list[i + 2] - z
+          if (dx > r || dx < -r || dz > r || dz < -r || dx * dx + dz * dz > r * r || list[i + 4] < 0.01) continue
+          felled.push({ kind, i, size: list[i + 4], back: clock + 80 + Math.random() * 30 })
+          fx.leaves(list[i], list[i + 1], list[i + 2], KINDS[kind].size * list[i + 4] * 0.5, dx, dz)
+          setSize(kind, i, 0)
+          most--
+        }
+      }
+    },
     dispose: () => album.dispose(),
     restore: () => takePictures(renderer, album, shapes, sun),
     // A jet close to the ground bends what is around it. Called for every jet, every frame.
@@ -287,6 +314,11 @@ export function createFoliage(scene, map, renderer, sun, light, rich, mood) {
       for (; gust < GUSTS; gust++) wind.gusts.value[gust].w = 0
       gust = 0
       wind.time.value = time % 1000
+      clock = time
+      if (felled.length && felled[0].back < time) {
+        const o = felled.shift()
+        setSize(o.kind, o.i, o.size)
+      }
       if (at.distanceToSquared(camera.position) > 225) choose(camera, 340 * detail)
       if (mood.blades) grass.update(camera)
     },

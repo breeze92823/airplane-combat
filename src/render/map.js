@@ -21,10 +21,11 @@ function still(o) {
 }
 
 function buildRocks(scene, map, material, colors) {
-  const b = new Builder()
+  const arches = []
   const rand = mulberry32(21)
   const tint = (hex) => () => C(hex).multiplyScalar(0.86 + rand() * 0.24)
   map.arches.forEach((a, index) => {
+    const b = new Builder() // each by itself: they can come down
     const pts = archPoints(a, 14)
     const colour = tint(colors.arch[index === 0 ? 0 : 1])
     const rings = pts.map((p, i) => {
@@ -45,7 +46,11 @@ function buildRocks(scene, map, material, colors) {
       }
     })
     b.tube(rings, colour)
+    const mesh = still(new Mesh(toCreasedNormals(b.build(), 0.75), material))
+    scene.add(mesh)
+    arches.push(mesh)
   })
+  const b = new Builder()
   for (const s of map.stacks) {
     const colour = tint(colors.stack)
     const rings = Array.from({ length: 7 }, (_, i) => {
@@ -61,7 +66,8 @@ function buildRocks(scene, map, material, colors) {
     })
     b.tube(rings, (i, k) => (i === 6 ? C(colors.stackTop) : colour(i, k)))
   }
-  scene.add(still(new Mesh(toCreasedNormals(b.build(), 0.75), material)))
+  if (map.stacks.length) scene.add(still(new Mesh(toCreasedNormals(b.build(), 0.75), material)))
+  return arches
 }
 
 // Yellow rings mark the stunt routes.
@@ -78,8 +84,12 @@ export function createMapView(world, map, renderer, sun, rich, last, mood) {
   const scene = new Group() // everything of this map, so that it can go as a whole
   scene.matrixAutoUpdate = false
   world.add(scene)
+  // What is broken (stage per item), for how many s, and which way it fell. smash.js writes them.
+  map.gone = new Uint8Array(map.breakables.length)
+  map.since = new Float32Array(map.breakables.length).fill(-1)
+  map.turned = new Float32Array(map.breakables.length)
   const terrain = createTerrain(scene, map, sun, rich, mood.ground)
-  buildRocks(scene, map, terrain.rock, mood.ground)
+  const arches = buildRocks(scene, map, terrain.rock, mood.ground)
   buildBases(scene, map)
   const foliage = createFoliage(scene, map, renderer, sun, terrain.light, rich, mood)
   const rings = buildRings(scene, map)
@@ -114,6 +124,17 @@ export function createMapView(world, map, renderer, sun, rich, last, mood) {
     },
     vent, // where the volcano smokes
     gust: foliage.gust,
+    fell: foliage.fell,
+    // An item of map.breakables looks different now. grown: 0..1 while it is built again.
+    dress(i, stage, grown) {
+      const it = map.breakables[i]
+      if (it.arch < 0) return void (it.ship < 0 && places.dress(i, stage, grown))
+      const mesh = arches[it.arch]
+      mesh.visible = stage < 3 || map.since[i] < 0.35
+      // Rises out of the sea again.
+      mesh.position.y = (grown - 1) * (it.r + 40)
+      mesh.updateMatrix()
+    },
     wake: ocean.wake,
     clouds,
     // After the graphics chip was reset: what was drawn at load has to be drawn again.

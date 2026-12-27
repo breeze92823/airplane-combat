@@ -6,12 +6,15 @@ import { Predictor } from './net/predict.js'
 import { TickClock, Track } from './net/interp.js'
 import { createBaseGuns } from './render/base.js'
 import { createLife } from './render/life.js'
+import { createDebris } from './render/debris.js'
+import { createSmash } from './render/smash.js'
+import { BREAKS } from './shared/breakables.js'
 import { erupting } from './shared/targets.js'
 import * as bloxity from './bloxity.js'
 import { createBossView } from './render/boss.js'
 import { bossPart } from './shared/boss.js'
 import { lastZone, ZONE } from './shared/damage.js'
-import { PAINT_CHIPS } from './render/wreck.js'
+import { PAINT_CHIPS, prepare } from './render/wreck.js'
 import { getMap, mapOfRound, ROTATION } from './shared/maps.js'
 import { PAINTS } from './config.js'
 import { nextGoal } from './goal.js'
@@ -31,6 +34,7 @@ const TIP = new Vector3()
 const BUBBLE = { CanvasTexture, Sprite, SpriteMaterial, SRGBColorSpace }
 const TRAIL_COLOR = [1, 1, 1]
 const MAX_MISSILES = 32
+const BIG = { arch: 'The arch is down!', lighthouse: 'Lighthouse down!', cargo: 'Freighter sunk!', carrier: 'Carrier sunk!', tower: 'Tower blown open!' }
 const STREAK_NAMES = { 3: 'On fire!', 5: 'Unstoppable!', 8: 'Sky legend!', 12: 'GODLIKE!' }
 
 // drive: optional, fn(flight state, input) -> input, flies the own jet instead of the player.
@@ -49,6 +53,14 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
   const baseGuns = createBaseGuns(scene, map, fx, play)
   const baseTargets = map.bases.map(() => [])
   let world = createLife(scene, map, fx, play)
+  // Scenery that breaks.
+  const debris = createDebris(scene, map, fx, play, rich ? 260 : 90)
+  const heavy = (x, y, z, k) => {
+    const far = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z)
+    if (far < 700) cam.shake(k * (1 - far / 700))
+  }
+  let smash = createSmash(map, mapView, fx, play, debris, rich, heavy)
+  wrecks.onLand((x, z, r) => smash.scorch(x, z, r))
   const boss = createBossView(scene, fx, play)
   const clearView = (a, b) => map.clear(a, b)
   const jets = [] // places of the jets close enough to startle birds
@@ -76,6 +88,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
   let death = null // Bloxity's death screen while we are down
   let met = false // everybody who was here before us has been reported
   const round = { over: false, left: 0, no: 0, rush: false, leader: '' }
+  let mapIs = 0 // the map that is drawn: the server may be ahead for a moment
   let owed = 0 // s of flight still to simulate
   let time = 0
   let onTarget = null
@@ -87,6 +100,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
   let warnBeep = 0
   let whooshWait = 0
   let hullBeep = 0
+  let smashCash = 0 // of the thing just destroyed
   let smokeWait = 0
   let volcanoWait = 0
   let wasBoosting = false
@@ -145,6 +159,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     const trail = LOOKS[s.trail - 1]?.color ?? TRAIL_COLOR
     for (const t of p.trails) if (t) t.color = trail
     const paint = paintOf(s), jet = jetId(s)
+    prepare(paint, jet)
     if (p.view.look === `${jet}/${paint}`) return
     const was = p.view
     p.dressed = false
@@ -282,6 +297,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       }
     }
     world.targets.setMask(state.targets ?? -1)
+    if ((state.map ?? 0) === mapIs) smash.set(state.broken)
     boss.set(state.boss ?? '')
 
     for (const [id, s] of state.missiles) {
@@ -422,7 +438,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
         const t = world.targets.where(d.target)
         world.targets.hit(d.target)
         fx.spark(t.x, t.y, t.z)
-      }
+      } // scenery shows its bullets itself: smash.shoot
     } else if (type === 'hurt') {
       if (d.weapon === 'missile') play.hurtBig()
       else play.hurt()
@@ -432,6 +448,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       cam.shake(d.weapon === 'missile' ? 1.2 : 0.4)
     } else if (type === 'boom') {
       boom(d.x, d.y, d.z, 0.55)
+      smash.scorch(d.x, d.z, map.heightAt(d.x, d.z) > d.y - 12 ? 9 : 0)
       play.explosion(d.x, d.y, d.z, 0.7)
     } else if (type === 'flare') {
       const p = pilots.get(d.id)
@@ -488,8 +505,23 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
         play.streak(5)
       } else hud.banner(`Round ${d.no}`, ROTATION.length > 1 ? `${getMap(mapOfRound(d.no)).name}: highest score wins` : 'Highest score wins')
     } else if (type === 'cash') {
+      if (d.kind === 'smash') return void (smashCash = d.amount) // shown with the combo
       if (d.amount) play.cash()
-      hud.cash(d.amount, d.repeat ? 'same player again' : { assist: 'assist', balloon: 'balloon', tank: 'fuel tank', cargo: 'cargo', round: 'for taking part', win: 'you won!', part: 'airship part', boss: 'airship down', final: 'last hit', flight: 'time in the air', double: 'round doubled' }[d.kind] ?? '')
+      hud.cash(d.amount, d.repeat ? 'same player again' : { assist: 'assist', balloon: 'balloon', tank: 'fuel tank', cargo: 'cargo', smash: 'demolition', demolisher: 'most destruction', round: 'for taking part', win: 'you won!', part: 'airship part', boss: 'airship down', final: 'last hit', flight: 'time in the air', double: 'round doubled' }[d.kind] ?? '')
+    } else if (type === 'break') {
+      smash.smash(d, pilots.get(d.by)?.boom)
+    } else if (type === 'smash') {
+      play.combo(d.n)
+      hud.combo(d.n, d.points, smashCash)
+      if (d.big) hud.banner(BIG[map.breakables[d.i]?.kind] ?? 'Demolition!', `+${d.points} points`)
+      else if (d.n === 5 || (d.n >= 10 && d.n % 10 === 0)) {
+        hud.banner('Demolition!', `${d.n} in a row`)
+        play.streak(d.n >= 10 ? 8 : 5)
+      }
+    } else if (type === 'demolisher') {
+      const mine = own(d.id)
+      hud.feed(`★ Most destruction: ${nameOf(d.id)}`, mine)
+      if (mine) hud.banner('Master of disaster!', 'Most destruction of all')
     } else if (type === 'pop') {
       if (!document.hidden) world.targets.pop(d.i)
     } else if (type === 'down') onDown(d)
@@ -511,7 +543,8 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     if (party) fx.celebrate(party, at.x, at.y, at.z)
     const mine = own(d.by) || own(d.id) || victim?.leader === net.id
     const by = d.byWing ? `${nameOf(d.by)}'s duplicate` : nameOf(d.by)
-    if (d.weapon === 'boss') hud.feed(`Airship ▸ ${nameOf(d.id)}`, mine)
+    if (d.weapon === 'debris') hud.feed(d.by ? `${by} ▼ ${nameOf(d.id)}` : `${nameOf(d.id)} was crushed`, mine)
+    else if (d.weapon === 'boss') hud.feed(`Airship ▸ ${nameOf(d.id)}`, mine)
     else if (!d.by && d.weapon === 'aa') hud.feed(`${nameOf(d.baseOf)}'s base ▸ ${nameOf(d.id)}`, mine || own(d.baseOf))
     else if (d.by) hud.feed(`${by} ${d.weapon === 'missile' ? '▲' : d.weapon === 'crash' ? '↯' : '▸'} ${nameOf(d.id)}`, mine)
     else hud.feed(`${nameOf(d.id)} crashed`, mine)
@@ -544,6 +577,7 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       if (wreck) hud.hint(inputState.touch ? 'Tap to skip' : 'Space or click to skip', 2.4)
       const say = (...text) => (card = text)
       if (d.weapon === 'boss') return say('The airship got you', 'Keep moving, and come at it from where its turrets are gone')
+      if (d.weapon === 'debris') return say('Crushed!', d.by ? `${by} dropped it on you` : 'Keep away from things that are falling')
       const how = { guns: 'with guns', missile: 'with a missile', crash: 'You hit the scenery', aa: 'with help from base guns' }[d.weapon]
       const bot = pilots.get(d.by)?.bot ? ' (bot)' : ''
       if (!d.by && d.weapon === 'aa') say('Base guns got you', 'Stay outside the red ring around other bases')
@@ -634,7 +668,8 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       const spread = () => (Math.random() - 0.5) * 0.034
       const x = gun.x + spread(), y = gun.y + spread(), z = gun.z + spread()
       const len = Math.hypot(x, y, z)
-      fx.shoot(pose.x + gun.x * 12, pose.y + gun.y * 12 - 1.6, pose.z + gun.z * 12, x / len, y / len, z / len)
+      const from = [pose.x + gun.x * 12, pose.y + gun.y * 12 - 1.6, pose.z + gun.z * 12, x / len, y / len, z / len]
+      fx.shoot(...from, smash.shoot(...from))
     }
     if (!wasRolling && s.rollT > 0) play.roll()
     const boosting = isBoosting(s, input)
@@ -730,7 +765,8 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       if (p.shotWait <= 0) {
         p.shotWait = 0.1
         forward(o.yaw + (Math.random() - 0.5) * 0.04, o.pitch + (Math.random() - 0.5) * 0.04, nose)
-        fx.shoot(o.x + nose.x * 11, o.y + nose.y * 11 - 1.4, o.z + nose.z * 11, nose.x, nose.y, nose.z)
+        const from = [o.x + nose.x * 11, o.y + nose.y * 11 - 1.4, o.z + nose.z * 11, nose.x, nose.y, nose.z]
+        fx.shoot(...from, p.dist < 900 ? smash.shoot(...from) : 700)
         play.gunAt(o.x, o.y, o.z)
       }
     }
@@ -976,6 +1012,8 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
     }
     updateAudio(camera, flight, fight > 0 || (me?.warn && alive) ? 1 : closest < 500 && alive ? 0.45 : 0, heard, jets, pose)
     wrecks.update(fxDt, renderTick * STEP)
+    smash.update(fxDt, renderTick * STEP, camera)
+    debris.update(fxDt)
     fx.update(fxDt, camera)
     if (alive) mapView.clouds.pierce(pose, dt)
     const serverTime = renderTick * STEP
@@ -1098,10 +1136,14 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
 
   return {
     update,
+    warm: () => debris.warm(),
     // The map has other contents now; bases and their guns stay.
-    useMap(view) {
+    useMap(view, index) {
       mapView = view
       wrecks.clear()
+      debris.clear()
+      smash = createSmash(map, mapView, fx, play, debris, rich, heavy)
+      mapIs = index
       world.dispose()
       world = createLife(scene, map, fx, play)
     },
@@ -1115,6 +1157,6 @@ export function createGame({ hangar, scene, camera, map, mapView, onMap, fx, sha
       return !!me
     },
     // Read by the dev console and the browser checks.
-    debug: { wrecks, get dying() { return dying }, event: onEvent, walk, predictor, pilots, missiles, pose, press, get me() { return me }, get onTarget() { return onTarget } },
+    debug: { wrecks, debris, get smash() { return smash }, BREAKS, get dying() { return dying }, event: onEvent, walk, predictor, pilots, missiles, pose, press, get me() { return me }, get onTarget() { return onTarget } },
   }
 }

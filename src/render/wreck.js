@@ -6,7 +6,7 @@ import { PAINTS } from '../config.js'
 import { clamp, mulberry32 } from '../shared/math.js'
 import { endingOf } from '../shared/wreck.js'
 import { bodyOf } from './jet.js'
-import { inPiece } from './damage.js'
+import { inPiece, KINDS } from './damage.js'
 import { createJetMaterial } from './jetMaterial.js'
 import { PART } from './jetModel.js'
 
@@ -66,6 +66,21 @@ export function cut(paint, id, mask) {
   geometry.boundingSphere = g.boundingSphere
   cuts.set(key, (c = { geometry, centre }))
   return c
+}
+// All pieces of a look ahead of time, one per idle moment, so that nobody's end makes the picture stop.
+const idle = typeof requestIdleCallback === 'function' ? (f) => requestIdleCallback(f, { timeout: 4000 }) : (f) => setTimeout(f, 60)
+const queue = []
+export function prepare(paint, id) {
+  if (cuts.has(`${id}/${paint % PAINTS.length}/${WHOLE}`) || queue.some((q) => q[0] === paint && q[1] === id)) return
+  const masks = [WHOLE, ...EACH, WHOLE & ~WING_R, WHOLE & ~WING_L, WHOLE & ~NOSE, BODY | NOSE, ...KINDS]
+  const start = !queue.length
+  for (const m of masks) queue.push([paint, id, m])
+  const next = () => {
+    const q = queue.shift()
+    if (q) cut(...q)
+    if (queue.length) idle(next)
+  }
+  if (start) idle(next)
 }
 const materials = new Map()
 function burntMaterial(id) {
@@ -145,6 +160,7 @@ const AIR = 0, REST = 1, FLOAT = 2
 
 // most: pieces on screen at once.
 export function createWrecks(scene, map, fx, play, most) {
+  let burnt = () => {} // (x, z, r): something burning hit the ground there
   const scorch = new Scorch(scene, map)
   const pieces = Array.from({ length: most }, () => {
     const mesh = new Mesh()
@@ -433,7 +449,7 @@ export function createWrecks(scene, map, fx, play, most) {
     const p = c.p, land = map.heightAt(p.x, p.z)
     if (land <= 0 && p.y < 0.6) return wet(c)
     if (land > 0 && p.y < land + c.size) return hitLand(c, land)
-    if (c.ghost <= 0 && map.hits(p.x, p.y, p.z, 1, time)) {
+    if (c.ghost <= 0 && map.hits(p.x, p.y, p.z, 1, time, map.gone)) {
       const speed = c.v.length(), flat = c.v.y < -0.7 * speed
       if (c.main && !w.done) {
         c.v.multiplyScalar(flat ? 0.2 : -0.2)
@@ -489,6 +505,7 @@ export function createWrecks(scene, map, fx, play, most) {
       fx.dirt(p.x, land, p.z, c.v.x * 0.4, c.v.z * 0.4, 1.5)
       scorch.add(p.x, p.z, c.v.x, c.v.z, 17, 12)
       play.crunch(p.x, p.y, p.z)
+      burnt(p.x, p.z, 13)
       c.v.addScaledVector(n, into).multiplyScalar(0.42)
       return burst(w, c, 1.35, 15)
     }
@@ -527,6 +544,7 @@ export function createWrecks(scene, map, fx, play, most) {
   }
 
   return {
+    onLand: (f) => (burnt = f),
     start,
     loose,
     get falling() { return pieces.filter((c) => c.on).length },
@@ -544,6 +562,7 @@ export function createWrecks(scene, map, fx, play, most) {
       c.mesh.material = burntMaterial('sparrow')
       c.mesh.matrix.makeScale(0, 0, 0)
       c.mesh.visible = scorch.mesh.visible = true
+      for (const k of ['sparrow', 'wasp', 'bolt', 'rhino', 'hydra', 'ghost', 'guardian', 'nova']) burntMaterial(k)
       return () => (c.mesh.visible = scorch.mesh.visible = false)
     },
     // time: the server's, s, for where the ships are.

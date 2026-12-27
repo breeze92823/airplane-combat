@@ -159,6 +159,40 @@ export class Fx {
     for (let i = this.many(12 * k); i > 0; i--) b.add(KIND.SMOKE, x + rnd(4 * k), y + 1, z + rnd(4 * k), vx + rnd(14), 8 + Math.random() * 17 * k, vz + rnd(14), 1.5 + Math.random(), 2.5, 10 * k + 3, DUST, DUST, 5, 1.5)
     for (let i = this.many(18 * k); i > 0; i--) b.add(KIND.CHIP, x + rnd(3), y + 1, z + rnd(3), vx * 1.2 + rnd(24), 14 + Math.random() * 34 * k, vz * 1.2 + rnd(24), 1.5 + Math.random() * 0.6, 0.35 + Math.random() * 0.7, 0.4, i % 3 ? EARTH : DUST, i % 3 ? EARTH : DUST, 42, 0.3)
   }
+  // A bullet in the water.
+  plip(x, z) {
+    if (this.crowded()) return
+    for (let i = this.many(3); i > 0; i--) this.bits.add(KIND.SMOKE, x + rnd(0.5), 0.6, z + rnd(0.5), rnd(2), 11 + Math.random() * 9, rnd(2), 0.55, 0.5, 1.7, FOAM, FOAM, 34, 0.5)
+  }
+  // Splinters and planks.
+  planks(x, y, z, n) {
+    for (let i = this.many(n); i > 0; i--) this.bits.add(KIND.CHIP, x + rnd(3), y + rnd(2), z + rnd(3), rnd(30), 10 + Math.random() * 24, rnd(30), 1.6 + Math.random() * 0.6, 0.35 + Math.random() * 0.8, 0.3, WOOD, WOOD, 38, 0.5)
+  }
+  // Panes: bright, light, falling slowly with a glint now and then.
+  glass(x, y, z, n) {
+    for (let i = this.many(n); i > 0; i--) {
+      const vx = rnd(24), vy = rnd(14) + 6, vz = rnd(24)
+      this.bits.add(KIND.CHIP, x + rnd(3), y + rnd(3), z + rnd(3), vx, vy, vz, 1.8 + Math.random(), 0.3 + Math.random() * 0.6, 0.25, PANE, PANE, 30, 0.4)
+      if (i % 4 === 0) this.bits.add(KIND.GLOW, x, y, z, vx, vy, vz, 0.8, 1.1, 0.3, GLINT, GLINT, 30, 0.4, Math.random() * 0.5)
+    }
+  }
+  // Dust rolling out from where something came down. r: how wide it was, m.
+  collapse(x, y, z, r) {
+    for (let i = this.many(8 + r); i > 0; i--) {
+      const a = Math.random() * 6.283, k = r * (0.9 + Math.random() * 0.9)
+      this.bits.add(KIND.SMOKE, x + Math.cos(a) * r * 0.4, y + 1 + Math.random() * r * 0.3, z + Math.sin(a) * r * 0.4, Math.cos(a) * k, 3 + Math.random() * 7, Math.sin(a) * k, 2.2 + Math.random() * 1.6, r * 0.3, r * 0.95 + 3, RUBBLE, DUST, -1, 1.3)
+    }
+  }
+  // A tall column over a big fire, seen across the whole map.
+  plume(x, y, z, k) {
+    if (this.crowded()) return
+    this.bits.add(KIND.SMOKE, x, y, z, 5 + rnd(2), 19 + Math.random() * 6, 1 + rnd(2), 6.5 + Math.random() * 2, 5 * k + 2, 32 * k + 6, SMOKE_DARK, SMOKE, -1.5, 0.12)
+  }
+  // A plant blown apart. r: half its height.
+  leaves(x, y, z, r, dx, dz) {
+    for (let i = this.many(9); i > 0; i--) this.bits.add(KIND.CHIP, x + rnd(r * 0.6), y + r + rnd(r * 0.8), z + rnd(r * 0.6), dx * 1.5 + rnd(13), 6 + Math.random() * 15, dz * 1.5 + rnd(13), 1.8 + Math.random(), 0.5 + Math.random() * 0.6, 0.5, LEAF, LEAF, 13, 1.3)
+    for (let i = this.many(3); i > 0; i--) this.bits.add(KIND.CHIP, x, y + r * 0.6, z, rnd(10), 9 + Math.random() * 10, rnd(10), 1.4, 0.9, 0.7, WOOD, WOOD, 36, 0.4)
+  }
   // Behind a damaged jet (dark) or a missile.
   smoke(x, y, z, dark) {
     if (Math.random() > this.density || this.crowded()) return
@@ -220,6 +254,7 @@ export class Fx {
   }
   // What a takedown looks like with a cosmetic from the hangar.
   celebrate(id, x, y, z) {
+    this.party(id, x, y, z)
     const colors = [[1, 0.25, 0.3], [1, 0.8, 0.15], [0.25, 0.75, 1], [0.45, 1, 0.45], [0.85, 0.45, 1]]
     if (id === 'b-confetti') for (const c of colors.slice(0, 3)) this.confetti(x + rnd(5), y + rnd(5), z + rnd(5), c)
     else if (id === 'b-fireworks') {
@@ -243,6 +278,30 @@ export class Fx {
       }
     }
   }
+  // More of them: bubbles, a ring of blue light, a golden star.
+  party(id, x, y, z) {
+    if (id === 'b-bubbles') {
+      for (let i = this.many(60); i > 0; i--) {
+        const c = [[0.35, 0.9, 1.3], [1.2, 0.5, 1.1], [0.5, 1.2, 0.8]][i % 3]
+        this.bits.add(KIND.GLOW, x + rnd(6), y + rnd(6), z + rnd(6), rnd(34), rnd(26) + 8, rnd(34), 2 + Math.random() * 1.4, 1.6, 4.6, c, c, -9, 1.9, Math.random() * 0.25)
+      }
+    } else if (id === 'b-shock') {
+      const c = [0.5, 1.5, 3.4]
+      for (let ring = 0; ring < 3; ring++) for (let i = this.many(44); i > 0; i--) {
+        const a = Math.random() * 6.283, s = 130 - ring * 22
+        this.bits.add(KIND.GLOW, x, y, z, Math.cos(a) * s, rnd(5), Math.sin(a) * s, 0.75, 6, 1.5, c, c, 0, 1.6, ring * 0.2)
+      }
+      this.bits.add(KIND.GLOW, x, y, z, 0, 0, 0, 0.5, 60, 95, c, c)
+    } else if (id === 'b-nova') {
+      const c = [3.6, 2.3, 0.5], w = [3.4, 3, 1.8]
+      this.bits.add(KIND.GLOW, x, y, z, 0, 0, 0, 1, 70, 20, w, c)
+      for (let arm = 0; arm < 8; arm++) {
+        const a = (arm / 8) * 6.283, up = arm % 2 ? 0.55 : -0.25
+        for (let i = this.many(13); i > 0; i--) this.bits.add(KIND.GLOW, x, y, z, Math.cos(a) * (30 + i * 9), up * (30 + i * 9), Math.sin(a) * (30 + i * 9), 1.3 + Math.random() * 0.4, 5, 0.8, w, c, 6, 1.1)
+      }
+      for (let i = this.many(40); i > 0; i--) this.bits.add(KIND.CHIP, x, y, z, rnd(60), rnd(50) + 15, rnd(60), 2.6, 0.9, 0.7, c, c, 16, 1)
+    }
+  }
   // Drifting cargo breaks up.
   crates(x, y, z) {
     this.explosion(x, y, z, 0.5, 0, true)
@@ -263,7 +322,8 @@ export class Fx {
     if (Math.random() > this.density * strength || this.crowded()) return
     this.bits.add(KIND.SMOKE, x + rnd(0.8), y + 0.4, z + rnd(0.8), vx, vy, vz, 0.32, 1.1, 2.4, SPRAY, SPRAY, 0, 1.5)
   }
-  shoot(x, y, z, dx, dy, dz) {
+  // far: m it flies.
+  shoot(x, y, z, dx, dy, dz, far = 700) {
     const t = this.tracer[this.nextTracer]
     this.nextTracer = (this.nextTracer + 1) % TRACERS
     t.on = true
@@ -273,7 +333,7 @@ export class Fx {
     t.dx = dx
     t.dy = dy
     t.dz = dz
-    t.left = 0.72
+    t.left = far / 980
     this.bits.add(KIND.GLOW, x, y, z, dx * 90, dy * 90, dz * 90, 0.055, 3.4, 2, FLASH, WARM)
   }
 
@@ -332,6 +392,8 @@ const SMOKE = [0.42, 0.43, 0.48]
 const SMOKE_WHITE = [0.95, 0.97, 1]
 const SPRAY = [0.95, 1, 1]
 const GLINT = [0.7, 1.9, 2.6]
+const PANE = [0.75, 1.3, 1.5]
+const RUBBLE = [0.62, 0.56, 0.5]
 const FOAM = [1.5, 1.6, 1.65]
 const DUST = [0.85, 0.72, 0.5]
 const EARTH = [0.24, 0.15, 0.09]
